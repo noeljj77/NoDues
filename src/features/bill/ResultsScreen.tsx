@@ -1,7 +1,16 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
-import { CircleCheck, Copy, ListChecks, MessageCircle, Smartphone } from 'lucide-react';
-import { billTitle, type LoadedBill } from '../../db/bills.ts';
+import { Link, useNavigate } from 'react-router';
+import {
+  Check,
+  CircleCheck,
+  Copy,
+  ListChecks,
+  MessageCircle,
+  Smartphone,
+  Trash2,
+} from 'lucide-react';
+import { db } from '../../db/index.ts';
+import { billTitle, deleteBill, setPersonPaid, type LoadedBill } from '../../db/bills.ts';
 import { formatDayMonth } from '../../lib/dates.ts';
 import { formatInr } from '../../lib/money.ts';
 import { displayName } from '../../lib/names.ts';
@@ -10,6 +19,7 @@ import { Avatar } from '../../ui/Avatar.tsx';
 import { EmptyState } from '../../ui/EmptyState.tsx';
 import { Screen } from '../../ui/Screen.tsx';
 import { buttonClass } from '../../ui/button.ts';
+import { keepDeletedBill } from '../bills/deletedBill.ts';
 import { PayerDetailsForm } from '../settings/PayerDetailsForm.tsx';
 import { buildPayCards, type PayCard } from './payCards.ts';
 import { WithBill } from './useBill.tsx';
@@ -19,9 +29,28 @@ export function ResultsScreen() {
 }
 
 function Results({ loaded }: { loaded: LoadedBill }) {
+  const navigate = useNavigate();
   const billId = loaded.bill.id;
   const result = buildPayCards(loaded);
   const title = billTitle(loaded.bill);
+  const settled = loaded.bill.status === 'settled';
+  const back = settled ? { to: '/history', label: 'History' } : { to: '/', label: 'Bills' };
+
+  async function remove() {
+    const snapshot = await deleteBill(db, billId);
+    if (snapshot) keepDeletedBill(snapshot);
+    await navigate(back.to, { replace: true });
+  }
+  const deleteButton = (
+    <button
+      type="button"
+      onClick={() => void remove()}
+      className={buttonClass('secondary', 'mt-8 w-full text-danger')}
+    >
+      <Trash2 aria-hidden size={20} />
+      Delete bill
+    </button>
+  );
   const edit = (
     <Link
       to={`/bills/${billId}/lines`}
@@ -34,7 +63,7 @@ function Results({ loaded }: { loaded: LoadedBill }) {
   if (!result.ok) {
     const unassigned = result.error.code === 'unassigned_items';
     return (
-      <Screen title={title} back={{ to: '/', label: 'Bills' }} action={edit}>
+      <Screen title={title} back={back} action={edit}>
         <EmptyState
           icon={ListChecks}
           title={unassigned ? 'Some items aren’t assigned yet' : 'This bill doesn’t add up yet'}
@@ -51,15 +80,20 @@ function Results({ loaded }: { loaded: LoadedBill }) {
             ? 'Give every item to someone, then everyone’s amount appears here.'
             : result.error.message}
         </EmptyState>
+        {deleteButton}
       </Screen>
     );
   }
 
   const { cards, totalPaise, payer, payerUpiId } = result;
   const needsDetails = payerUpiId === null || payer.name.trim() === '';
+  // Everyone with something to pay; the bill settles once they all have.
+  const owing = cards.filter((c) => !c.isPayer && c.split.totalPaise > 0);
+  const paidCount = owing.filter((c) => c.person.paidAt !== null).length;
+  const owingIds = owing.map((c) => c.person.id);
 
   return (
-    <Screen title={title} back={{ to: '/', label: 'Bills' }} action={edit}>
+    <Screen title={title} back={back} action={edit}>
       <p className="-mt-2 mb-4 flex items-center gap-1.5 text-subhead text-label-2">
         <CircleCheck aria-hidden size={16} className="shrink-0 text-accent" />
         <span>
@@ -67,6 +101,29 @@ function Results({ loaded }: { loaded: LoadedBill }) {
           <span className="money font-semibold text-label">{formatInr(totalPaise)}</span>
         </span>
       </p>
+
+      {owing.length > 0 && (
+        <p
+          role="status"
+          className={`mb-4 rounded-card px-4 py-3 text-subhead ${
+            settled ? 'bg-accent-tint text-label' : 'bg-surface text-label-2'
+          }`}
+        >
+          {settled ? (
+            <>
+              <span className="font-semibold">Everyone has paid you back.</span> This bill is in
+              History.
+            </>
+          ) : (
+            <>
+              <span className="money font-semibold text-label">
+                {paidCount} of {owing.length}
+              </span>{' '}
+              paid you back. Tick each friend off as their payment comes in.
+            </>
+          )}
+        </p>
+      )}
 
       {needsDetails && (
         <section aria-labelledby="payer-heading" className="mb-6">
@@ -83,7 +140,11 @@ function Results({ loaded }: { loaded: LoadedBill }) {
       <ul aria-label="What everyone owes" className="flex flex-col gap-4">
         {cards.map((card) => (
           <li key={card.person.id}>
-            <PersonCard card={card} payerUpiId={payerUpiId} />
+            <PersonCard
+              card={card}
+              payerUpiId={payerUpiId}
+              onPaid={(paid) => void setPersonPaid(db, billId, card.person.id, paid, owingIds)}
+            />
           </li>
         ))}
       </ul>
@@ -91,14 +152,23 @@ function Results({ loaded }: { loaded: LoadedBill }) {
       <p className="mt-6 px-4 text-footnote text-label-2">
         NoDues never moves money. Friends pay you directly in their own UPI app.
       </p>
+      {deleteButton}
     </Screen>
   );
 }
 
-function PersonCard({ card, payerUpiId }: { card: PayCard; payerUpiId: string | null }) {
+interface PersonCardProps {
+  card: PayCard;
+  payerUpiId: string | null;
+  onPaid: (paid: boolean) => void;
+}
+
+function PersonCard({ card, payerUpiId, onPaid }: PersonCardProps) {
   const { person, split, isPayer, upiUri, shareText } = card;
   const name = displayName(person);
   const headingId = `card-${person.id}`;
+  const owes = !isPayer && split.totalPaise > 0;
+  const paid = owes && person.paidAt !== null;
 
   return (
     <article aria-labelledby={headingId} className="rounded-card bg-surface p-4">
@@ -109,6 +179,12 @@ function PersonCard({ card, payerUpiId }: { card: PayCard; payerUpiId: string | 
             {isPayer ? 'Your share' : name}
           </h3>
           {isPayer && <p className="text-footnote text-label-2">You paid the bill</p>}
+          {paid && person.paidAt && (
+            <p className="flex items-center gap-1 text-footnote font-medium text-accent">
+              <CircleCheck aria-hidden size={14} />
+              Paid {formatDayMonth(new Date(person.paidAt))}
+            </p>
+          )}
         </div>
         <p className="money text-title-1 font-bold">{formatInr(split.totalPaise)}</p>
       </header>
@@ -140,7 +216,7 @@ function PersonCard({ card, payerUpiId }: { card: PayCard; payerUpiId: string | 
         </dl>
       )}
 
-      {!isPayer && split.totalPaise > 0 && upiUri && shareText && payerUpiId && (
+      {owes && !paid && upiUri && shareText && payerUpiId && (
         <PayActions
           uri={upiUri}
           shareText={shareText}
@@ -152,6 +228,31 @@ function PersonCard({ card, payerUpiId }: { card: PayCard; payerUpiId: string | 
       {!isPayer && split.totalPaise === 0 && (
         <p className="mt-3 text-subhead text-label-2">Nothing to pay.</p>
       )}
+      {owes &&
+        (paid ? (
+          <button
+            type="button"
+            onClick={() => {
+              onPaid(false);
+            }}
+            aria-label={`Mark ${name} as not paid`}
+            className="mt-2 -mb-2 flex min-h-11 items-center text-subhead text-accent active:opacity-60"
+          >
+            Mark as not paid
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              onPaid(true);
+            }}
+            aria-label={`Mark ${name} as paid`}
+            className={buttonClass('secondary', 'mt-2 w-full')}
+          >
+            <Check aria-hidden size={20} />
+            Mark as paid
+          </button>
+        ))}
     </article>
   );
 }

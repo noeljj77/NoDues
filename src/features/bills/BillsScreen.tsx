@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Camera, ChevronRight, Keyboard, Receipt } from 'lucide-react';
+import { Camera, Keyboard, Receipt } from 'lucide-react';
 import { db } from '../../db/index.ts';
-import { billTitle, listOpenBills, purgeEmptyDrafts, type BillSummary } from '../../db/bills.ts';
-import { formatDayMonth } from '../../lib/dates.ts';
-import { formatInr } from '../../lib/money.ts';
+import { listOpenBills, purgeEmptyDrafts } from '../../db/bills.ts';
+import { BillRow } from './BillRow.tsx';
+import { DeletedBillToast } from './DeletedBillToast.tsx';
 import { Screen } from '../../ui/Screen.tsx';
 import { EmptyState } from '../../ui/EmptyState.tsx';
 import { buttonClass } from '../../ui/button.ts';
@@ -25,15 +25,6 @@ function NewBillButtons() {
   );
 }
 
-/** Drafts reopen where there's work left; shared bills open on their pay cards. */
-function billLink({ bill, totalPaise }: BillSummary): string {
-  if (bill.status === 'draft') {
-    if (totalPaise === 0) return `/bills/${bill.id}/lines`;
-    return `/bills/${bill.id}/assign`;
-  }
-  return `/bills/${bill.id}`;
-}
-
 export function BillsScreen() {
   const bills = useLiveQuery(() => listOpenBills(db), []);
   useEffect(() => {
@@ -49,6 +40,7 @@ export function BillsScreen() {
           Photograph a restaurant bill or type it in. NoDues works out everyone’s exact share, tax
           included.
         </EmptyState>
+        <DeletedBillToast />
       </Screen>
     );
   }
@@ -63,31 +55,14 @@ export function BillsScreen() {
           Waiting to be paid
         </h2>
         <ul className="divide-y divide-separator overflow-hidden rounded-card bg-surface">
-          {bills.map((summary) => {
-            const { bill, totalPaise, peopleCount } = summary;
-            const draft = bill.status === 'draft';
-            return (
-              <li key={bill.id}>
-                <Link
-                  to={billLink(summary)}
-                  className="flex min-h-16 items-center gap-3 py-2.5 pr-3 pl-4 active:bg-fill"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body font-medium">{billTitle(bill)}</span>
-                    <span className="block text-footnote text-label-2">
-                      {formatDayMonth(new Date(bill.billedAt))} ·{' '}
-                      {peopleCount === 1 ? '1 person' : `${String(peopleCount)} people`}
-                      {draft && ' · Not finished'}
-                    </span>
-                  </span>
-                  <span className="money shrink-0 text-body">{formatInr(totalPaise)}</span>
-                  <ChevronRight aria-hidden size={18} className="shrink-0 text-label-3" />
-                </Link>
-              </li>
-            );
-          })}
+          {bills.map((summary) => (
+            <li key={summary.bill.id}>
+              <BillRow summary={summary} />
+            </li>
+          ))}
         </ul>
       </section>
+      <DeletedBillToast />
     </Screen>
   );
 }
