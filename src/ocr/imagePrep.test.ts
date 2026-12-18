@@ -89,6 +89,17 @@ describe('straightening', () => {
     expect(Math.abs(estimateSkew(rotateGray(fakeBill(), tilt)) - tilt)).toBeLessThanOrEqual(0.5);
   });
 
+  it('ignores a dark table around the bill', () => {
+    const bill = rotateGray(fakeBill(), 4);
+    const photo = blank(600, 900, 120);
+    for (let y = 0; y < bill.height; y++) {
+      for (let x = 0; x < bill.width; x++) {
+        photo.data[(y + 150) * 600 + x + 100] = bill.data[y * bill.width + x] ?? 255;
+      }
+    }
+    expect(Math.abs(estimateSkew(photo) - 4)).toBeLessThanOrEqual(0.5);
+  });
+
   it('turns a tilted bill back level', () => {
     const { image, angle } = prepareBill(rotateGray(fakeBill(), 5));
     expect(angle).toBeCloseTo(-5, 0);

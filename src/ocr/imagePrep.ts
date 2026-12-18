@@ -151,22 +151,22 @@ export function rotateGray(image: GrayImage, degrees: number): GrayImage {
 
 /**
  * Finds how far the printed lines are tilted, in degrees clockwise, within ±`maxAngle`.
- * Projects the dark pixels onto the vertical at each candidate angle: when the angle matches the
+ * Projects the edges of the print onto the vertical at each candidate angle: when the angle matches the
  * tilt, every line of text lands in a few rows and the profile is at its peakiest.
  */
 export function estimateSkew(image: GrayImage, maxAngle = 10): number {
   const size = fitWithin(image.width, image.height, 500);
   const small = resizeGray(image, size.width, size.height);
   const { width, height, data } = small;
-  let mean = 0;
-  for (const v of data) mean += v;
-  mean /= data.length;
-  const threshold = Math.min(mean - 40, 128);
+  // Edges of print: brightness changing sharply between the rows above and below. Unlike a plain
+  // darkness test, this ignores a dark table or shadow around the bill.
   const xs: number[] = [];
   const ys: number[] = [];
-  for (let y = 0; y < height; y++) {
+  for (let y = 1; y < height - 1; y++) {
     for (let x = 0; x < width; x++) {
-      if ((data[y * width + x] ?? 255) < threshold) {
+      const above = data[(y - 1) * width + x] ?? 255;
+      const below = data[(y + 1) * width + x] ?? 255;
+      if (Math.abs(above - below) > 60) {
         xs.push(x - width / 2);
         ys.push(y - height / 2);
       }
