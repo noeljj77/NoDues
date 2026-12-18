@@ -5,8 +5,8 @@ _Last updated: 18 December 2026_
 | Phase                        | Status                                    |
 | ---------------------------- | ----------------------------------------- |
 | 1. Scaffold                  | Done, waiting for checks on a real iPhone |
-| 2. Split engine and UPI      | Next                                      |
-| 3. Manual bill flow          | Not started                               |
+| 2. Split engine and UPI      | Done                                      |
+| 3. Manual bill flow          | Next                                      |
 | 4. OCR                       | Not started                               |
 | 5. Parser and review screen  | Not started                               |
 | 6. Polish                    | Not started                               |
@@ -33,6 +33,22 @@ Acceptance:
 - [x] CI runs typecheck, lint and tests on every push.
 - [x] git log shows only noeljj77, and no private tooling files are in the repo.
 
+## Phase 2: Split engine and UPI
+
+Built (pure TypeScript, no React, no I/O):
+
+- `src/lib/money.ts`: `formatInr` (₹1,23,456.00, Indian grouping, no float rounding) and `paiseToDecimal`.
+- `src/split/`: `largestRemainder` (BigInt products; leftover paise to the largest fraction, then the larger weight, then the person added first), `splitBill`, `unassignedItemIds`, `everyoneAssignments`, and `SplitError` with a code and the line ids involved.
+- `src/upi/`: `validateUpiId` with friendly messages (never guesses a handle), `formatUpiAmount`, `buildUpiNote` ("NoDues: Barbeque Nation 18 Dec", 50 characters at most), `buildUpiUri` (person-to-person only: `pa`, `pn`, `am`, `cu`, `tn`), `buildShareText` for WhatsApp, and `renderUpiQrSvg` (dark on white, quiet zone, labelled for screen readers).
+
+Checks: typecheck, lint and formatting clean; 107 unit tests and 10 iPhone WebKit tests passing.
+
+Acceptance:
+
+- [x] The worked example matches the table to the paisa: Arjun ₹542.51, Bea ₹322.00, Chetan ₹248.49.
+- [x] Property tests pass for 10,000 random bills: totals always add up to the bill, nobody pays below zero, everyone is within one paisa of their exact share of the charges.
+- [x] The QR code decodes back to exactly the UPI link (checked with a QR decoder in the tests). Scanning in GPay and PhonePe is a Phase 3 check on real phones.
+
 ## Decisions and deviations
 
 - **All non-item lines are spread as one amount.** Tax, service charge, other charges, discount and round-off are added together and spread once by item totals. This matches the worked example exactly; spreading CGST and SGST separately would give Bea ₹322.01 and Chetan ₹248.48.
@@ -43,6 +59,9 @@ Acceptance:
 - **Photos have their own table** (`photos`) instead of a `photo_path` column, and `bills.photoId` points at it.
 - **`billPeople.position`** records the order people were added, for the split engine's tie-break. **`assignments.billId`** lets a whole bill's assignments load in one query.
 - **Persistent storage** (`navigator.storage.persist()`) is ready but will be requested when the first bill is saved, not on first launch, to avoid a permission prompt in some browsers.
+- **Bills whose total is below zero are rejected** (a discount bigger than everything else). If nobody has a priced item, charges are split equally.
+- **UPI text fields are plain ASCII**: accents are dropped (Café → Cafe) and other characters removed, because some UPI apps reject them. The `@` in the UPI ID is left unencoded for apps that don't decode `%40`.
+- **QR codes use error correction level M** and are always dark on white, even in dark mode.
 - **Status bar style `default`** with light and dark `theme-color`; needs confirming on a real iPhone.
 
 ## Known issues
@@ -50,6 +69,6 @@ Acceptance:
 - `npm audit` reports moderate advisories in `minimatch`, a build-time dependency of `workbox-build`. Nothing from it ships to the phone. The suggested fix downgrades vite-plugin-pwa, so it is left until upstream updates.
 - Repo description and topics are not set yet (the GitHub CLI isn't installed on the development machine).
 
-## Next: Phase 2
+## Next: Phase 3
 
-Pure `src/split/` (largest remainder in BigInt, `splitBill`, unassigned-item check) and `src/upi/` (UPI ID validation, `upi://pay` builder, note, share text, QR SVG), with the worked example as a fixture and fast-check property tests over 10,000 random bills.
+Manual bill flow: type lines, add people, assign items, and see result cards with the QR code, Pay with UPI link and share text. Needs real-phone checks that the QR scans in GPay and PhonePe and fills in the right amount.
