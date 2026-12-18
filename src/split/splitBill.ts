@@ -130,8 +130,10 @@ export function splitBill(input: SplitInput): SplitResult {
 
   // 2. Everything else, as one amount.
   const chargesTotal = sum(lines.filter((l) => !itemLineIds.has(l.id)).map((l) => l.amountPaise));
-  const itemsTotal = sum(itemsPaise);
-  const billTotal = itemsTotal + chargesTotal;
+  // Totals come straight from the bill's lines, never from the divided parts,
+  // so the final check below really compares the split with the bill.
+  const itemsTotal = sum(itemLines.map((l) => l.amountPaise));
+  const billTotal = sum(lines.map((l) => l.amountPaise));
   if (billTotal < 0) {
     throw new SplitError('negative_total', 'The discount is bigger than the bill.');
   }
