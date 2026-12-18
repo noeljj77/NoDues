@@ -76,9 +76,19 @@ test('a scanned bill is checked, fixed, split and paid', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Add people' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Who’s splitting' })).toBeVisible();
-  await page.getByLabel('Friend’s name').fill('Bea');
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('list', { name: 'People on this bill' })).toContainText('Bea');
+  const friends = ['Bea', 'Chetan', 'Meera'];
+  for (const name of [...friends, 'Dev']) {
+    await page.getByLabel('Friend’s name').fill(name);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('list', { name: 'People on this bill' })).toContainText(name);
+  }
+  // Removing someone by mistake can be undone; removing them for real sticks.
+  await page.getByRole('button', { name: 'Remove Meera' }).click();
+  await expect(page.getByRole('list', { name: 'People on this bill' })).not.toContainText('Meera');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('list', { name: 'People on this bill' })).toContainText('Meera');
+  await page.getByRole('button', { name: 'Remove Dev' }).click();
+  await expect(page.getByRole('list', { name: 'People on this bill' })).not.toContainText('Dev');
   await page.getByRole('button', { name: 'Assign items' }).click();
 
   await expect(page.getByRole('heading', { level: 1, name: 'Who had what' })).toBeVisible();
@@ -92,7 +102,29 @@ test('a scanned bill is checked, fixed, split and paid', async ({ page }) => {
 
   await expect(page.getByRole('heading', { level: 1, name: 'Hotel Sagar Ratna' })).toBeVisible();
   await expect(page.getByText('Shares add up to')).toContainText('₹1,732.00');
-  await expect(page.getByRole('article', { name: 'Bea' })).toContainText('₹866.00');
+  for (const name of friends) {
+    await expect(page.getByRole('article', { name })).toContainText('₹433.00');
+  }
+  await expect(page.getByRole('article', { name: 'Your share' })).toContainText('₹433.00');
+
+  // Tick everyone off as they pay; the bill then moves to History.
+  await expect(page.getByText('0 of 3')).toBeVisible();
+  for (const name of friends) {
+    await page.getByRole('button', { name: `Mark ${name} as paid` }).click();
+    await expect(page.getByRole('article', { name })).toContainText('Paid');
+  }
+  await expect(page.getByText('Everyone has paid you back.')).toBeVisible();
+  await page.getByRole('link', { name: 'History' }).first().click();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'History' })).toBeVisible();
+  await page.getByLabel('Search past bills').fill('chetan');
+  await page.getByRole('link', { name: /Hotel Sagar Ratna/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Hotel Sagar Ratna' })).toBeVisible();
+  await expect(page.getByText('Everyone has paid you back.')).toBeVisible();
+
+  // Bills tab no longer lists it.
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: /Hotel Sagar Ratna/ })).toHaveCount(0);
 });
 
 test('scanning works offline after the first scan', async ({ page, context }) => {
