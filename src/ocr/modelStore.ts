@@ -91,6 +91,14 @@ export async function loadModels(
     }),
   );
 
+  // Drop files from older app versions, such as a runtime whose hashed name has changed.
+  if (cache) {
+    const wanted = new Set(urls);
+    for (const request of await cache.keys()) {
+      if (!wanted.has(request.url)) await cache.delete(request).catch(() => false);
+    }
+  }
+
   return Promise.all(
     urls.map(async (url, i) => {
       const hit = cached[i];
