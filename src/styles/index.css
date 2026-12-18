@@ -180,3 +180,24 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Bottom sheets slide up from the bottom edge; reduced motion turns this off above. */
+.sheet[open] {
+  animation: sheet-up 0.32s var(--ease-ios);
+}
+
+.sheet[open]::backdrop {
+  animation: backdrop-in 0.32s var(--ease-ios);
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+}

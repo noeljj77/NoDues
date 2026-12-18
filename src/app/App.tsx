@@ -9,6 +9,7 @@ import { NotFoundScreen } from '../features/NotFoundScreen.tsx';
 import { StartManualBill } from '../features/bill/StartManualBill.tsx';
 import { LinesScreen } from '../features/bill/LinesScreen.tsx';
 import { PeopleScreen } from '../features/bill/PeopleScreen.tsx';
+import { AssignScreen } from '../features/bill/AssignScreen.tsx';
 
 /** Every screen opens at the top; going back restores where you were. */
 function Root() {
@@ -37,6 +38,7 @@ const router = createBrowserRouter([
       { path: 'new/manual', element: <StartManualBill /> },
       { path: 'bills/:billId/lines', element: <LinesScreen /> },
       { path: 'bills/:billId/people', element: <PeopleScreen /> },
+      { path: 'bills/:billId/assign', element: <AssignScreen /> },
       { path: '*', element: <NotFoundScreen /> },
     ],
   },
