@@ -47,6 +47,8 @@ export interface Person {
   /** The phone's owner, who usually paid. */
   isSelf: boolean;
   lastUsedAt: string | null;
+  /** Taken off the Friends list. Kept so past bills still show their name. */
+  forgotten?: boolean;
 }
 
 /** Who shared an item line. Shares are whole numbers: 1 each for an equal split, units for a quantity split. */

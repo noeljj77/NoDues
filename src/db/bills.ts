@@ -8,10 +8,12 @@ import {
   LOCAL_OWNER_ID,
   type AssignmentRecord,
   type BillLineRecord,
+  type BillPersonRecord,
   type BillRecord,
   type BillStatus,
   type NoDuesDB,
   type PersonRecord,
+  type PhotoRecord,
 } from './schema.ts';
 
 /** A person on one bill, in the order they were added. */
@@ -216,15 +218,17 @@ export async function addPersonToBill(db: NoDuesDB, billId: Id, name: string): P
   if (clean === '') throw new Error('A name is needed.');
   return db.transaction('rw', db.bills, db.people, db.billPeople, async () => {
     const key = clean.toLowerCase();
-    const saved = await db.people
+    const matches = await db.people
       .filter((p) => !p.isSelf && p.name.trim().toLowerCase() === key)
-      .first();
+      .toArray();
+    // A friend on the list wins over a forgotten one of the same name.
+    const saved = matches.find((p) => !p.forgotten) ?? matches[0];
     const onBill = await db.billPeople.where('billId').equals(billId).toArray();
     if (saved && onBill.some((bp) => bp.personId === saved.id)) return saved.id;
 
     const personId = saved?.id ?? newId();
     if (saved) {
-      await db.people.update(saved.id, { lastUsedAt: nowIso() });
+      await db.people.update(saved.id, { lastUsedAt: nowIso(), forgotten: false });
     } else {
       await db.people.add({
         id: personId,
@@ -242,17 +246,61 @@ export async function addPersonToBill(db: NoDuesDB, billId: Id, name: string): P
   });
 }
 
-/** Takes someone off a bill, with their assignments. The payer can't be removed. */
-export async function removePersonFromBill(db: NoDuesDB, billId: Id, personId: Id) {
-  await db.transaction('rw', db.bills, db.billPeople, db.assignments, async () => {
+/** Someone taken off a bill, kept so they can be put back. */
+export interface RemovedPerson {
+  billPerson: BillPersonRecord;
+  assignments: AssignmentRecord[];
+}
+
+/**
+ * Takes someone off a bill, with their assignments, and returns what was removed so it can be
+ * undone. The payer can't be removed.
+ */
+export async function removePersonFromBill(
+  db: NoDuesDB,
+  billId: Id,
+  personId: Id,
+): Promise<RemovedPerson | null> {
+  return db.transaction('rw', db.bills, db.billPeople, db.assignments, async () => {
     const bill = await db.bills.get(billId);
     if (bill?.payerPersonId === personId) throw new Error('The payer can’t be removed.');
-    await db.billPeople.delete([billId, personId]);
-    await db.assignments
+    const billPerson = await db.billPeople.get([billId, personId]);
+    if (!billPerson) return null;
+    const theirs = db.assignments
       .where('billId')
       .equals(billId)
-      .filter((a) => a.personId === personId)
-      .delete();
+      .filter((a) => a.personId === personId);
+    const assignments = await theirs.toArray();
+    await theirs.delete();
+    await db.billPeople.delete([billId, personId]);
+    await touch(db, billId);
+    return { billPerson, assignments };
+  });
+}
+
+/** Puts back someone removed with `removePersonFromBill`, in their old place. */
+export async function restorePerson(db: NoDuesDB, removed: RemovedPerson): Promise<void> {
+  const { billId } = removed.billPerson;
+  await db.transaction('rw', db.bills, db.billPeople, db.billLines, db.assignments, async () => {
+    if (!(await db.bills.get(billId))) return;
+    await db.billPeople.put(removed.billPerson);
+    // Only lines still on the bill get their assignments back.
+    const lineIds = new Set(await db.billLines.where('billId').equals(billId).primaryKeys());
+    await db.assignments.bulkPut(removed.assignments.filter((a) => lineIds.has(a.lineId)));
+    await touch(db, billId);
+  });
+}
+
+/** Replaces an item's assignments with an earlier set, to undo a change. */
+export async function restoreLineAssignments(
+  db: NoDuesDB,
+  billId: Id,
+  lineId: Id,
+  assignments: readonly AssignmentRecord[],
+): Promise<void> {
+  await db.transaction('rw', db.bills, db.assignments, async () => {
+    await db.assignments.where('lineId').equals(lineId).delete();
+    await db.assignments.bulkPut(assignments.map((a) => ({ ...a, billId, lineId })));
     await touch(db, billId);
   });
 }
@@ -315,18 +363,79 @@ export async function setBillStatus(db: NoDuesDB, billId: Id, status: BillStatus
   await db.bills.update(billId, { status, updatedAt: nowIso() });
 }
 
-export async function deleteBill(db: NoDuesDB, billId: Id): Promise<void> {
-  await db.transaction(
-    'rw',
-    [db.bills, db.billLines, db.billPeople, db.assignments, db.photos],
-    async () => {
-      await db.billLines.where('billId').equals(billId).delete();
-      await db.billPeople.where('billId').equals(billId).delete();
-      await db.assignments.where('billId').equals(billId).delete();
-      await db.photos.where('billId').equals(billId).delete();
-      await db.bills.delete(billId);
-    },
-  );
+/**
+ * Marks whether someone has paid their share. `owing` is everyone with something to pay:
+ * once they've all paid the bill is settled and moves to History, and unticking anyone
+ * brings it back. Returns the bill's status.
+ */
+export async function setPersonPaid(
+  db: NoDuesDB,
+  billId: Id,
+  personId: Id,
+  paid: boolean,
+  owing: readonly Id[],
+): Promise<BillStatus | undefined> {
+  return db.transaction('rw', db.bills, db.billPeople, async () => {
+    const bill = await db.bills.get(billId);
+    if (!bill) return undefined;
+    await db.billPeople.update([billId, personId], { paidAt: paid ? nowIso() : null });
+    const people = await db.billPeople.where('billId').equals(billId).toArray();
+    const paidIds = new Set(people.filter((p) => p.paidAt !== null).map((p) => p.personId));
+    const allPaid = owing.length > 0 && owing.every((id) => paidIds.has(id));
+    const status: BillStatus = allPaid ? 'settled' : bill.status === 'draft' ? 'draft' : 'sent';
+    await db.bills.update(billId, { status, updatedAt: nowIso() });
+    return status;
+  });
+}
+
+/** Everything stored for one bill, kept so a deleted bill can be put back. */
+export interface BillSnapshot {
+  bill: BillRecord;
+  lines: BillLineRecord[];
+  people: BillPersonRecord[];
+  assignments: AssignmentRecord[];
+  photos: PhotoRecord[];
+}
+
+const billTables = (db: NoDuesDB) => [
+  db.bills,
+  db.billLines,
+  db.billPeople,
+  db.assignments,
+  db.photos,
+];
+
+/** Deletes a bill and everything on it, and returns it all so the delete can be undone. */
+export async function deleteBill(db: NoDuesDB, billId: Id): Promise<BillSnapshot | null> {
+  return db.transaction('rw', billTables(db), async () => {
+    const bill = await db.bills.get(billId);
+    if (!bill) return null;
+    const lines = db.billLines.where('billId').equals(billId);
+    const people = db.billPeople.where('billId').equals(billId);
+    const assignments = db.assignments.where('billId').equals(billId);
+    const photos = db.photos.where('billId').equals(billId);
+    const snapshot: BillSnapshot = {
+      bill,
+      lines: await lines.toArray(),
+      people: await people.toArray(),
+      assignments: await assignments.toArray(),
+      photos: await photos.toArray(),
+    };
+    await Promise.all([lines.delete(), people.delete(), assignments.delete(), photos.delete()]);
+    await db.bills.delete(billId);
+    return snapshot;
+  });
+}
+
+/** Puts back a bill deleted with `deleteBill`. */
+export async function restoreBill(db: NoDuesDB, snapshot: BillSnapshot): Promise<void> {
+  await db.transaction('rw', billTables(db), async () => {
+    await db.bills.put(snapshot.bill);
+    await db.billLines.bulkPut(snapshot.lines);
+    await db.billPeople.bulkPut(snapshot.people);
+    await db.assignments.bulkPut(snapshot.assignments);
+    await db.photos.bulkPut(snapshot.photos);
+  });
 }
 
 /** A draft nobody typed into or scanned: no photo, no lines and nobody but the payer. */
@@ -357,7 +466,7 @@ export async function purgeEmptyDrafts(db: NoDuesDB, keepId?: Id): Promise<numbe
 
 /** Friends saved from earlier bills, most recently used first. */
 export async function savedFriends(db: NoDuesDB): Promise<PersonRecord[]> {
-  const people = await db.people.filter((p) => !p.isSelf).toArray();
+  const people = await db.people.filter((p) => !p.isSelf && !p.forgotten).toArray();
   return people.sort((a, b) => (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? ''));
 }
 
@@ -365,39 +474,58 @@ export interface BillSummary {
   bill: BillRecord;
   totalPaise: Paise;
   peopleCount: number;
+  /** Everyone on the bill but the payer, in the order they were added. */
+  friendNames: string[];
 }
+
+async function summarise(db: NoDuesDB, bills: BillRecord[]) {
+  return Promise.all(
+    bills.map(async (bill) => {
+      const [lines, billPeople] = await Promise.all([
+        db.billLines.where('billId').equals(bill.id).toArray(),
+        db.billPeople.where('billId').equals(bill.id).sortBy('position'),
+      ]);
+      const people = await db.people.bulkGet(billPeople.map((bp) => bp.personId));
+      const summary: BillSummary = {
+        bill,
+        totalPaise: lines.reduce((s, l) => s + l.amountPaise, 0),
+        peopleCount: billPeople.length,
+        friendNames: people.flatMap((p) => (p && !p.isSelf ? [p.name] : [])),
+      };
+      return { summary, lineCount: lines.length };
+    }),
+  );
+}
+
+const summaryTables = (db: NoDuesDB) => [db.bills, db.billLines, db.billPeople, db.people];
 
 /** Bills not yet settled, most recently changed first. */
 export async function listOpenBills(db: NoDuesDB): Promise<BillSummary[]> {
-  return db.transaction('r', db.bills, db.billLines, db.billPeople, async () => {
+  return db.transaction('r', summaryTables(db), async () => {
     const bills = await db.bills.where('status').notEqual('settled').toArray();
     bills.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    const summaries = await Promise.all(
-      bills.map(async (bill) => {
-        const [lines, peopleCount] = await Promise.all([
-          db.billLines.where('billId').equals(bill.id).toArray(),
-          db.billPeople.where('billId').equals(bill.id).count(),
-        ]);
-        return {
-          bill,
-          totalPaise: lines.reduce((s, l) => s + l.amountPaise, 0),
-          peopleCount,
-          lineCount: lines.length,
-        };
-      }),
-    );
+    const summaries = await summarise(db, bills);
     // Drafts left empty aren't bills yet.
     return summaries
       .filter(
-        (s) =>
+        ({ summary: { bill, peopleCount }, lineCount }) =>
           !(
-            s.bill.status === 'draft' &&
-            s.bill.photoId === null &&
-            s.lineCount === 0 &&
-            s.peopleCount <= 1
+            bill.status === 'draft' &&
+            bill.photoId === null &&
+            lineCount === 0 &&
+            peopleCount <= 1
           ),
       )
-      .map(({ bill, totalPaise, peopleCount }) => ({ bill, totalPaise, peopleCount }));
+      .map(({ summary }) => summary);
+  });
+}
+
+/** Bills everyone has paid, newest meal first. */
+export async function listSettledBills(db: NoDuesDB): Promise<BillSummary[]> {
+  return db.transaction('r', summaryTables(db), async () => {
+    const bills = await db.bills.where('status').equals('settled').toArray();
+    bills.sort((a, b) => b.billedAt.localeCompare(a.billedAt));
+    return (await summarise(db, bills)).map(({ summary }) => summary);
   });
 }
 

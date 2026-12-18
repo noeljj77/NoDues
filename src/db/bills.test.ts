@@ -14,7 +14,12 @@ import {
   listOpenBills,
   loadBill,
   purgeEmptyDrafts,
+  listSettledBills,
   removePersonFromBill,
+  restoreBill,
+  restoreLineAssignments,
+  restorePerson,
+  setPersonPaid,
   saveBillDetails,
   saveLines,
   savedFriends,
@@ -228,11 +233,62 @@ describe('bills', () => {
     const tea = item('Tea', 1, 2000);
     await saveLines(db, billId, [tea]);
     await setShares(db, billId, tea.id, (await getSelf(db)).id, 1);
-    await deleteBill(db, billId);
+    const before = await load(billId);
+    const snapshot = await deleteBill(db, billId);
     expect(await loadBill(db, billId)).toBeUndefined();
     expect(await db.billLines.count()).toBe(0);
     expect(await db.billPeople.count()).toBe(0);
     expect(await db.assignments.count()).toBe(0);
+
+    // Undo puts all of it back.
+    if (!snapshot) throw new Error('nothing deleted');
+    await restoreBill(db, snapshot);
+    expect(await load(billId)).toEqual(before);
+    expect(await deleteBill(db, 'no-such-bill')).toBeNull();
+  });
+});
+
+describe('paying back', () => {
+  async function billForTwo() {
+    const billId = await createDraftBill(db);
+    const asha = await addPersonToBill(db, billId, 'Asha');
+    const ravi = await addPersonToBill(db, billId, 'Ravi');
+    await addPersonToBill(db, billId, 'Zoya');
+    await setBillStatus(db, billId, 'sent');
+    return { billId, asha, ravi };
+  }
+
+  it('settles the bill once everyone who owes has paid, and reopens it if unticked', async () => {
+    const { billId, asha, ravi } = await billForTwo();
+    // Zoya owes nothing, so she isn't waited for.
+    const owing = [asha, ravi];
+
+    expect(await setPersonPaid(db, billId, asha, true, owing)).toBe('sent');
+    expect((await load(billId)).people.find((p) => p.id === asha)?.paidAt).toEqual(
+      expect.any(String),
+    );
+    expect(await setPersonPaid(db, billId, ravi, true, owing)).toBe('settled');
+    expect((await listOpenBills(db)).map((s) => s.bill.id)).toEqual([]);
+    expect((await listSettledBills(db)).map((s) => s.bill.id)).toEqual([billId]);
+
+    expect(await setPersonPaid(db, billId, ravi, false, owing)).toBe('sent');
+    expect((await load(billId)).people.find((p) => p.id === ravi)?.paidAt).toBeNull();
+    expect(await listSettledBills(db)).toEqual([]);
+  });
+
+  it('lists settled bills newest meal first, with the friends on each', async () => {
+    const older = await createDraftBill(db, new Date('2026-11-02T20:00:00'));
+    const newer = await createDraftBill(db, new Date('2026-12-10T20:00:00'));
+    const bea = await addPersonToBill(db, older, 'Bea');
+    const chetan = await addPersonToBill(db, newer, 'Chetan');
+    await setPersonPaid(db, older, bea, true, [bea]);
+    await setPersonPaid(db, newer, chetan, true, [chetan]);
+
+    const settled = await listSettledBills(db);
+    expect(settled.map((s) => [s.bill.id, s.friendNames])).toEqual([
+      [newer, ['Chetan']],
+      [older, ['Bea']],
+    ]);
   });
 });
 
@@ -268,11 +324,36 @@ describe('people on a bill', () => {
     await saveLines(db, billId, [tea]);
     await setLineAssignees(db, billId, tea.id, [self.id, bea]);
 
-    await removePersonFromBill(db, billId, bea);
+    const before = await load(billId);
+    const removed = await removePersonFromBill(db, billId, bea);
     const { people, assignments } = await load(billId);
     expect(people.map((p) => p.id)).toEqual([self.id]);
     expect(assignments.map((a) => a.personId)).toEqual([self.id]);
     await expect(removePersonFromBill(db, billId, self.id)).rejects.toThrow();
+
+    // Undo puts them back in their place, with their share of the tea.
+    if (!removed) throw new Error('nobody removed');
+    await restorePerson(db, removed);
+    const after = await load(billId);
+    expect(after.people).toEqual(before.people);
+    expect(after.assignments).toEqual(expect.arrayContaining(before.assignments));
+    expect(after.assignments).toHaveLength(before.assignments.length);
+  });
+
+  it('get an item’s old assignments back on undo', async () => {
+    const billId = await createDraftBill(db);
+    const self = await getSelf(db);
+    const bea = await addPersonToBill(db, billId, 'Bea');
+    const tea = item('Tea', 2, 2000);
+    await saveLines(db, billId, [tea]);
+    await setShares(db, billId, tea.id, self.id, 1);
+    await setShares(db, billId, tea.id, bea, 3);
+    const before = (await load(billId)).assignments;
+
+    await setLineAssignees(db, billId, tea.id, []);
+    expect((await load(billId)).assignments).toEqual([]);
+    await restoreLineAssignments(db, billId, tea.id, before);
+    expect((await load(billId)).assignments).toEqual(expect.arrayContaining(before));
   });
 });
 
