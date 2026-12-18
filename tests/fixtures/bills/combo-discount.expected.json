@@ -1,0 +1,62 @@
+{
+  "restaurant": "BURGER BARN",
+  "printedTotalPaise": 115800,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Classic Burger",
+      "qty": 2,
+      "unitPaise": 18900,
+      "amountPaise": 37800
+    },
+    {
+      "kind": "item",
+      "name": "Crispy Chicken",
+      "qty": 1,
+      "unitPaise": 22900,
+      "amountPaise": 22900
+    },
+    {
+      "kind": "item",
+      "name": "Peri Fries Large",
+      "qty": 2,
+      "unitPaise": 12900,
+      "amountPaise": 25800
+    },
+    {
+      "kind": "item",
+      "name": "Chocolate Shake",
+      "qty": 2,
+      "unitPaise": 16900,
+      "amountPaise": 33800
+    },
+    {
+      "kind": "discount",
+      "name": "Disc (FLAT100)",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": -10000
+    },
+    {
+      "kind": "tax",
+      "name": "CGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 2758
+    },
+    {
+      "kind": "tax",
+      "name": "SGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 2758
+    },
+    {
+      "kind": "roundoff",
+      "name": "Round Off",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": -16
+    }
+  ]
+}

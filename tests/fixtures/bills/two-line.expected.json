@@ -1,0 +1,62 @@
+{
+  "restaurant": "ANNAPOORNA MEALS",
+  "printedTotalPaise": 106000,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Full Meals",
+      "qty": 3,
+      "unitPaise": 15000,
+      "amountPaise": 45000
+    },
+    {
+      "kind": "item",
+      "name": "Curd Rice",
+      "qty": 1,
+      "unitPaise": 8000,
+      "amountPaise": 8000
+    },
+    {
+      "kind": "item",
+      "name": "Parotta",
+      "qty": 4,
+      "unitPaise": 3000,
+      "amountPaise": 12000
+    },
+    {
+      "kind": "item",
+      "name": "Chicken Chettinad",
+      "qty": 1,
+      "unitPaise": 26000,
+      "amountPaise": 26000
+    },
+    {
+      "kind": "item",
+      "name": "Rose Milk",
+      "qty": 2,
+      "unitPaise": 5000,
+      "amountPaise": 10000
+    },
+    {
+      "kind": "tax",
+      "name": "CGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 2525
+    },
+    {
+      "kind": "tax",
+      "name": "SGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 2525
+    },
+    {
+      "kind": "roundoff",
+      "name": "Round Off",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": -50
+    }
+  ]
+}

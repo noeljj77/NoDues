@@ -1,0 +1,69 @@
+{
+  "restaurant": "HOTEL SAGAR RATNA",
+  "printedTotalPaise": 173200,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Paneer Tikka",
+      "qty": 2,
+      "unitPaise": 22000,
+      "amountPaise": 44000
+    },
+    {
+      "kind": "item",
+      "name": "Butter Naan",
+      "qty": 4,
+      "unitPaise": 6000,
+      "amountPaise": 24000
+    },
+    {
+      "kind": "item",
+      "name": "Dal Makhani",
+      "qty": 1,
+      "unitPaise": 28000,
+      "amountPaise": 28000
+    },
+    {
+      "kind": "item",
+      "name": "Jeera Rice",
+      "qty": 2,
+      "unitPaise": 15000,
+      "amountPaise": 30000
+    },
+    {
+      "kind": "item",
+      "name": "Masala Chaas",
+      "qty": 3,
+      "unitPaise": 7000,
+      "amountPaise": 21000
+    },
+    {
+      "kind": "item",
+      "name": "Gulab Jamun",
+      "qty": 2,
+      "unitPaise": 9000,
+      "amountPaise": 18000
+    },
+    {
+      "kind": "tax",
+      "name": "CGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 4125
+    },
+    {
+      "kind": "tax",
+      "name": "SGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 4125
+    },
+    {
+      "kind": "roundoff",
+      "name": "Round Off",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": -50
+    }
+  ]
+}

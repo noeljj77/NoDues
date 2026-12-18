@@ -1,0 +1,62 @@
+{
+  "restaurant": "HILL TOP BAR & GRILL",
+  "printedTotalPaise": 336300,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Pint Lager",
+      "qty": 4,
+      "unitPaise": 32000,
+      "amountPaise": 128000
+    },
+    {
+      "kind": "item",
+      "name": "Chilli Paneer",
+      "qty": 1,
+      "unitPaise": 34000,
+      "amountPaise": 34000
+    },
+    {
+      "kind": "item",
+      "name": "Peri Peri Fries",
+      "qty": 2,
+      "unitPaise": 22000,
+      "amountPaise": 44000
+    },
+    {
+      "kind": "item",
+      "name": "Grilled Fish",
+      "qty": 1,
+      "unitPaise": 58000,
+      "amountPaise": 58000
+    },
+    {
+      "kind": "item",
+      "name": "Virgin Mojito",
+      "qty": 2,
+      "unitPaise": 19000,
+      "amountPaise": 38000
+    },
+    {
+      "kind": "tax",
+      "name": "VAT 20% on Liquor",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 25600
+    },
+    {
+      "kind": "tax",
+      "name": "CGST 2.5% on Food",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 4350
+    },
+    {
+      "kind": "tax",
+      "name": "SGST 2.5% on Food",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 4350
+    }
+  ]
+}

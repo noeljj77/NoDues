@@ -1,0 +1,62 @@
+{
+  "restaurant": "GOLDEN WOK KITCHEN",
+  "printedTotalPaise": 166100,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Veg Manchow Soup",
+      "qty": 2,
+      "unitPaise": 15000,
+      "amountPaise": 30000
+    },
+    {
+      "kind": "item",
+      "name": "Chilli Chicken",
+      "qty": 1,
+      "unitPaise": 32000,
+      "amountPaise": 32000
+    },
+    {
+      "kind": "item",
+      "name": "Hakka Noodles",
+      "qty": 2,
+      "unitPaise": 22000,
+      "amountPaise": 44000
+    },
+    {
+      "kind": "item",
+      "name": "Veg Fried Rice",
+      "qty": 1,
+      "unitPaise": 21000,
+      "amountPaise": 21000
+    },
+    {
+      "kind": "item",
+      "name": "Honey Chilli Pot",
+      "qty": 1,
+      "unitPaise": 24000,
+      "amountPaise": 24000
+    },
+    {
+      "kind": "service",
+      "name": "S.C. 5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 7550
+    },
+    {
+      "kind": "tax",
+      "name": "CGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 3775
+    },
+    {
+      "kind": "tax",
+      "name": "SGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 3775
+    }
+  ]
+}

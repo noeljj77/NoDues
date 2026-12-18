@@ -1,0 +1,48 @@
+{
+  "restaurant": "AMRITSARI HIGHWAY DHABA",
+  "printedTotalPaise": 96000,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Aloo Paratha",
+      "qty": 4,
+      "unitPaise": 7000,
+      "amountPaise": 28000
+    },
+    {
+      "kind": "item",
+      "name": "Paneer Paratha",
+      "qty": 2,
+      "unitPaise": 9000,
+      "amountPaise": 18000
+    },
+    {
+      "kind": "item",
+      "name": "White Butter",
+      "qty": 2,
+      "unitPaise": 3000,
+      "amountPaise": 6000
+    },
+    {
+      "kind": "item",
+      "name": "Dal Tadka",
+      "qty": 1,
+      "unitPaise": 18000,
+      "amountPaise": 18000
+    },
+    {
+      "kind": "item",
+      "name": "Lassi",
+      "qty": 3,
+      "unitPaise": 6000,
+      "amountPaise": 18000
+    },
+    {
+      "kind": "item",
+      "name": "Chai",
+      "qty": 4,
+      "unitPaise": 2000,
+      "amountPaise": 8000
+    }
+  ]
+}

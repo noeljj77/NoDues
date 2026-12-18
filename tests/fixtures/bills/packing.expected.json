@@ -1,0 +1,55 @@
+{
+  "restaurant": "ROLL & BOWL EXPRESS",
+  "printedTotalPaise": 93400,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Chicken Kathi Roll",
+      "qty": 2,
+      "unitPaise": 16000,
+      "amountPaise": 32000
+    },
+    {
+      "kind": "item",
+      "name": "Paneer Roll",
+      "qty": 1,
+      "unitPaise": 14000,
+      "amountPaise": 14000
+    },
+    {
+      "kind": "item",
+      "name": "Rice Bowl Teriyaki",
+      "qty": 1,
+      "unitPaise": 22000,
+      "amountPaise": 22000
+    },
+    {
+      "kind": "item",
+      "name": "Lemon Iced Tea",
+      "qty": 2,
+      "unitPaise": 9000,
+      "amountPaise": 18000
+    },
+    {
+      "kind": "other",
+      "name": "Packing Charges",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 3000
+    },
+    {
+      "kind": "tax",
+      "name": "GST 5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 4450
+    },
+    {
+      "kind": "roundoff",
+      "name": "Round Off",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": -50
+    }
+  ]
+}

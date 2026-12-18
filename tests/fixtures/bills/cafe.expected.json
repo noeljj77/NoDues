@@ -1,0 +1,62 @@
+{
+  "restaurant": "BREW & BLOOM CAFE",
+  "printedTotalPaise": 152200,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Cappuccino",
+      "qty": 2,
+      "unitPaise": 19000,
+      "amountPaise": 38000
+    },
+    {
+      "kind": "item",
+      "name": "Cold Brew",
+      "qty": 1,
+      "unitPaise": 22000,
+      "amountPaise": 22000
+    },
+    {
+      "kind": "item",
+      "name": "Avocado Toast",
+      "qty": 1,
+      "unitPaise": 34000,
+      "amountPaise": 34000
+    },
+    {
+      "kind": "item",
+      "name": "Blueberry Muffin",
+      "qty": 2,
+      "unitPaise": 14000,
+      "amountPaise": 28000
+    },
+    {
+      "kind": "item",
+      "name": "Hazelnut Latte",
+      "qty": 1,
+      "unitPaise": 23000,
+      "amountPaise": 23000
+    },
+    {
+      "kind": "tax",
+      "name": "CGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 3625
+    },
+    {
+      "kind": "tax",
+      "name": "SGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 3625
+    },
+    {
+      "kind": "roundoff",
+      "name": "Round off",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": -50
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "restaurant": "GREEN LEAF VEG",
+  "printedTotalPaise": 93400,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Veg Thali",
+      "qty": 2,
+      "unitPaise": 26000,
+      "amountPaise": 52000
+    },
+    {
+      "kind": "item",
+      "name": "Rava Dosa",
+      "qty": 1,
+      "unitPaise": 11000,
+      "amountPaise": 11000
+    },
+    {
+      "kind": "item",
+      "name": "Bisi Bele Bath",
+      "qty": 1,
+      "unitPaise": 12000,
+      "amountPaise": 12000
+    },
+    {
+      "kind": "item",
+      "name": "Badam Milk",
+      "qty": 2,
+      "unitPaise": 7000,
+      "amountPaise": 14000
+    },
+    {
+      "kind": "tax",
+      "name": "CGST 2.5% on 890.00",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 2225
+    },
+    {
+      "kind": "tax",
+      "name": "SGST 2.5% on 890.00",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 2225
+    },
+    {
+      "kind": "roundoff",
+      "name": "Round Off",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": -50
+    }
+  ]
+}

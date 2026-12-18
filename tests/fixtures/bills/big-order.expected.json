@@ -1,0 +1,97 @@
+{
+  "restaurant": "PUNJAB GRILL HOUSE",
+  "printedTotalPaise": 547800,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Murgh Malai Tikka",
+      "qty": 2,
+      "unitPaise": 42000,
+      "amountPaise": 84000
+    },
+    {
+      "kind": "item",
+      "name": "Tandoori Chicken",
+      "qty": 1,
+      "unitPaise": 52000,
+      "amountPaise": 52000
+    },
+    {
+      "kind": "item",
+      "name": "Amritsari Kulcha",
+      "qty": 4,
+      "unitPaise": 9000,
+      "amountPaise": 36000
+    },
+    {
+      "kind": "item",
+      "name": "Butter Chicken",
+      "qty": 2,
+      "unitPaise": 48000,
+      "amountPaise": 96000
+    },
+    {
+      "kind": "item",
+      "name": "Dal Bukhara",
+      "qty": 1,
+      "unitPaise": 39000,
+      "amountPaise": 39000
+    },
+    {
+      "kind": "item",
+      "name": "Laccha Paratha",
+      "qty": 6,
+      "unitPaise": 8000,
+      "amountPaise": 48000
+    },
+    {
+      "kind": "item",
+      "name": "Veg Pulao",
+      "qty": 2,
+      "unitPaise": 26000,
+      "amountPaise": 52000
+    },
+    {
+      "kind": "item",
+      "name": "Sweet Lassi",
+      "qty": 4,
+      "unitPaise": 12000,
+      "amountPaise": 48000
+    },
+    {
+      "kind": "item",
+      "name": "Gulab Jamun",
+      "qty": 3,
+      "unitPaise": 9000,
+      "amountPaise": 27000
+    },
+    {
+      "kind": "item",
+      "name": "Mineral Water",
+      "qty": 4,
+      "unitPaise": 4000,
+      "amountPaise": 16000
+    },
+    {
+      "kind": "service",
+      "name": "Service Charge 5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 24900
+    },
+    {
+      "kind": "tax",
+      "name": "CGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 12450
+    },
+    {
+      "kind": "tax",
+      "name": "SGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 12450
+    }
+  ]
+}

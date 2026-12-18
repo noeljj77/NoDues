@@ -1,0 +1,48 @@
+{
+  "restaurant": "COASTAL CURRY HOUSE",
+  "printedTotalPaise": 171100,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Fish Thali",
+      "qty": 2,
+      "unitPaise": 38000,
+      "amountPaise": 76000
+    },
+    {
+      "kind": "item",
+      "name": "Prawn Curry Rice",
+      "qty": 1,
+      "unitPaise": 42000,
+      "amountPaise": 42000
+    },
+    {
+      "kind": "item",
+      "name": "Kokum Sherbet",
+      "qty": 3,
+      "unitPaise": 9000,
+      "amountPaise": 27000
+    },
+    {
+      "kind": "item",
+      "name": "Bebinca",
+      "qty": 1,
+      "unitPaise": 18000,
+      "amountPaise": 18000
+    },
+    {
+      "kind": "tax",
+      "name": "IGST 5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 8150
+    },
+    {
+      "kind": "roundoff",
+      "name": "Round Off",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": -50
+    }
+  ]
+}

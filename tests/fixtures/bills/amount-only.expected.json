@@ -1,0 +1,55 @@
+{
+  "restaurant": "SWEET TOOTH BAKERY",
+  "printedTotalPaise": 52500,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Black Forest Slice",
+      "qty": 1,
+      "unitPaise": 16000,
+      "amountPaise": 16000
+    },
+    {
+      "kind": "item",
+      "name": "Chocolate Eclair",
+      "qty": 1,
+      "unitPaise": 9000,
+      "amountPaise": 9000
+    },
+    {
+      "kind": "item",
+      "name": "Veg Puff",
+      "qty": 1,
+      "unitPaise": 4500,
+      "amountPaise": 4500
+    },
+    {
+      "kind": "item",
+      "name": "Cold Coffee",
+      "qty": 1,
+      "unitPaise": 15000,
+      "amountPaise": 15000
+    },
+    {
+      "kind": "tax",
+      "name": "CGST 9%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 4005
+    },
+    {
+      "kind": "tax",
+      "name": "SGST 9%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 4005
+    },
+    {
+      "kind": "roundoff",
+      "name": "Round off",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": -10
+    }
+  ]
+}

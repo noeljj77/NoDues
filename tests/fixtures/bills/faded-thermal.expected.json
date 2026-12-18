@@ -1,0 +1,41 @@
+{
+  "restaurant": "MADRAS FILTER HOUSE",
+  "printedTotalPaise": 48300,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Ghee Roast Dosa",
+      "qty": 1,
+      "unitPaise": 12000,
+      "amountPaise": 12000
+    },
+    {
+      "kind": "item",
+      "name": "Idli Vada",
+      "qty": 2,
+      "unitPaise": 7000,
+      "amountPaise": 14000
+    },
+    {
+      "kind": "item",
+      "name": "Pongal",
+      "qty": 1,
+      "unitPaise": 8000,
+      "amountPaise": 8000
+    },
+    {
+      "kind": "item",
+      "name": "Filter Coffee",
+      "qty": 3,
+      "unitPaise": 4000,
+      "amountPaise": 12000
+    },
+    {
+      "kind": "tax",
+      "name": "GST 5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 2300
+    }
+  ]
+}

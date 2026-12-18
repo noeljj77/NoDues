@@ -1,0 +1,62 @@
+{
+  "restaurant": "BIRYANI DARBAR",
+  "printedTotalPaise": 156400,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Chicken Dum Biryani",
+      "qty": 2,
+      "unitPaise": 32000,
+      "amountPaise": 64000
+    },
+    {
+      "kind": "item",
+      "name": "Mutton Biryani",
+      "qty": 1,
+      "unitPaise": 42000,
+      "amountPaise": 42000
+    },
+    {
+      "kind": "item",
+      "name": "Mirchi Ka Salan",
+      "qty": 1,
+      "unitPaise": 9000,
+      "amountPaise": 9000
+    },
+    {
+      "kind": "item",
+      "name": "Double Ka Meetha",
+      "qty": 2,
+      "unitPaise": 11000,
+      "amountPaise": 22000
+    },
+    {
+      "kind": "item",
+      "name": "Irani Chai",
+      "qty": 4,
+      "unitPaise": 3000,
+      "amountPaise": 12000
+    },
+    {
+      "kind": "tax",
+      "name": "CGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 3725
+    },
+    {
+      "kind": "tax",
+      "name": "SGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 3725
+    },
+    {
+      "kind": "roundoff",
+      "name": "Round Off",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": -50
+    }
+  ]
+}

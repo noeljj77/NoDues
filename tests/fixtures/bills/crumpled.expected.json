@@ -1,0 +1,62 @@
+{
+  "restaurant": "KEBAB GALI",
+  "printedTotalPaise": 150100,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Seekh Kebab",
+      "qty": 2,
+      "unitPaise": 24000,
+      "amountPaise": 48000
+    },
+    {
+      "kind": "item",
+      "name": "Galouti Kebab",
+      "qty": 1,
+      "unitPaise": 28000,
+      "amountPaise": 28000
+    },
+    {
+      "kind": "item",
+      "name": "Rumali Roti",
+      "qty": 6,
+      "unitPaise": 2500,
+      "amountPaise": 15000
+    },
+    {
+      "kind": "item",
+      "name": "Mutton Nihari",
+      "qty": 1,
+      "unitPaise": 36000,
+      "amountPaise": 36000
+    },
+    {
+      "kind": "item",
+      "name": "Phirni",
+      "qty": 2,
+      "unitPaise": 8000,
+      "amountPaise": 16000
+    },
+    {
+      "kind": "tax",
+      "name": "CGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 3575
+    },
+    {
+      "kind": "tax",
+      "name": "SGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 3575
+    },
+    {
+      "kind": "roundoff",
+      "name": "Round Off",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": -50
+    }
+  ]
+}

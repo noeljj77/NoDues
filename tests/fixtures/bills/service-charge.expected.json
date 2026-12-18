@@ -1,0 +1,76 @@
+{
+  "restaurant": "THE SPICE ROUTE KITCHEN",
+  "printedTotalPaise": 422200,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Tandoori Prawns",
+      "qty": 1,
+      "unitPaise": 89500,
+      "amountPaise": 89500
+    },
+    {
+      "kind": "item",
+      "name": "Mutton Rogan Josh",
+      "qty": 1,
+      "unitPaise": 64500,
+      "amountPaise": 64500
+    },
+    {
+      "kind": "item",
+      "name": "Chicken Biryani",
+      "qty": 2,
+      "unitPaise": 42500,
+      "amountPaise": 85000
+    },
+    {
+      "kind": "item",
+      "name": "Garlic Naan",
+      "qty": 4,
+      "unitPaise": 9500,
+      "amountPaise": 38000
+    },
+    {
+      "kind": "item",
+      "name": "Fresh Lime Soda",
+      "qty": 3,
+      "unitPaise": 14500,
+      "amountPaise": 43500
+    },
+    {
+      "kind": "item",
+      "name": "Kulfi Falooda",
+      "qty": 2,
+      "unitPaise": 22500,
+      "amountPaise": 45000
+    },
+    {
+      "kind": "service",
+      "name": "Service Charge 10%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 36550
+    },
+    {
+      "kind": "tax",
+      "name": "CGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 10051
+    },
+    {
+      "kind": "tax",
+      "name": "SGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 10051
+    },
+    {
+      "kind": "roundoff",
+      "name": "Round Off",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 48
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "restaurant": "SLICE STREET PIZZERIA",
+  "printedTotalPaise": 150800,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Margherita 12in",
+      "qty": 1,
+      "unitPaise": 49900,
+      "amountPaise": 49900
+    },
+    {
+      "kind": "item",
+      "name": "Farmhouse 12in",
+      "qty": 1,
+      "unitPaise": 59900,
+      "amountPaise": 59900
+    },
+    {
+      "kind": "item",
+      "name": "Garlic Bread",
+      "qty": 2,
+      "unitPaise": 15900,
+      "amountPaise": 31800
+    },
+    {
+      "kind": "item",
+      "name": "Coke 500ml",
+      "qty": 3,
+      "unitPaise": 6000,
+      "amountPaise": 18000
+    },
+    {
+      "kind": "discount",
+      "name": "Discount 10%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": -15960
+    },
+    {
+      "kind": "tax",
+      "name": "CGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 3591
+    },
+    {
+      "kind": "tax",
+      "name": "SGST 2.5%",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": 3591
+    },
+    {
+      "kind": "roundoff",
+      "name": "Round Off",
+      "qty": 1,
+      "unitPaise": null,
+      "amountPaise": -22
+    }
+  ]
+}

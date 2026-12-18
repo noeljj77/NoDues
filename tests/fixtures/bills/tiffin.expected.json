@@ -1,0 +1,27 @@
+{
+  "restaurant": "KAVERI UDUPI TIFFINS",
+  "printedTotalPaise": 30500,
+  "lines": [
+    {
+      "kind": "item",
+      "name": "Masala Dosa",
+      "qty": 2,
+      "unitPaise": 9000,
+      "amountPaise": 18000
+    },
+    {
+      "kind": "item",
+      "name": "Kesari Bath",
+      "qty": 1,
+      "unitPaise": 5000,
+      "amountPaise": 5000
+    },
+    {
+      "kind": "item",
+      "name": "Coffee",
+      "qty": 3,
+      "unitPaise": 2500,
+      "amountPaise": 7500
+    }
+  ]
+}
