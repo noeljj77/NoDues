@@ -1,0 +1,25 @@
+# Local tooling and secrets: never committed
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+.mcp.json
+*.claude.*
+.env
+.env.local
+
+# Dependencies and build output
+node_modules/
+dist/
+dev-dist/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# Editors and OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.log
