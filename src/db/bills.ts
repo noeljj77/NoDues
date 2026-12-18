@@ -5,7 +5,7 @@ import type { OcrResult } from '../ocr/types.ts';
 import type { ParsedBill } from '../parser/types.ts';
 import type { SplitInput } from '../split/types.ts';
 import {
-  LOCAL_OWNER_ID,
+  currentOwnerId,
   type AssignmentRecord,
   type BillLineRecord,
   type BillPersonRecord,
@@ -43,7 +43,7 @@ export async function getSelf(db: NoDuesDB): Promise<PersonRecord> {
     if (existing) return existing;
     const self: PersonRecord = {
       id: newId(),
-      ownerId: LOCAL_OWNER_ID,
+      ownerId: currentOwnerId(),
       name: '',
       upiId: null,
       isSelf: true,
@@ -75,7 +75,7 @@ export async function createDraftBill(db: NoDuesDB, billedAt = new Date()): Prom
   await db.transaction('rw', db.bills, db.billPeople, async () => {
     await db.bills.add({
       id,
-      ownerId: LOCAL_OWNER_ID,
+      ownerId: currentOwnerId(),
       title: '',
       restaurant: null,
       billedAt: billedAt.toISOString(),
@@ -238,7 +238,7 @@ export async function addPersonToBill(db: NoDuesDB, billId: Id, name: string): P
     } else {
       await db.people.add({
         id: personId,
-        ownerId: LOCAL_OWNER_ID,
+        ownerId: currentOwnerId(),
         name: clean,
         upiId: null,
         isSelf: false,

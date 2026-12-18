@@ -57,6 +57,7 @@ describe('database schema', () => {
       'billLines',
       'billPeople',
       'bills',
+      'outbox',
       'people',
       'photos',
       'settings',

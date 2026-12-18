@@ -1,9 +1,20 @@
 import { Dexie, type EntityTable, type Table } from 'dexie';
 import type { Assignment, BillLine, Id, Paise, Person } from '../domain/types.ts';
 import type { OcrResult } from '../ocr/types.ts';
+import { outboxMiddleware, type OutboxEntry } from '../sync/outbox.ts';
 
-/** The owner id used before accounts exist. Rows get the real user id when sync arrives. */
+/** The owner id of rows made with no account. Signing in adopts them into the account. */
 export const LOCAL_OWNER_ID: Id = 'local';
+
+let ownerId: Id = LOCAL_OWNER_ID;
+
+/** Who new bills and people belong to: the signed-in account, or {@link LOCAL_OWNER_ID}. */
+export const currentOwnerId = (): Id => ownerId;
+
+/** Set by sync when an account signs in or out. */
+export function setCurrentOwnerId(id: Id | null): void {
+  ownerId = id ?? LOCAL_OWNER_ID;
+}
 
 export type BillStatus = 'draft' | 'sent' | 'settled';
 export type OcrEngineName = 'paddle' | 'tesseract';
@@ -71,9 +82,15 @@ export class NoDuesDB extends Dexie {
   assignments!: Table<AssignmentRecord, [Id, Id]>;
   photos!: EntityTable<PhotoRecord, 'id'>;
   settings!: EntityTable<SettingRecord, 'key'>;
+  outbox!: EntityTable<OutboxEntry, 'id'>;
 
-  constructor(name = 'nodues') {
+  /**
+   * `recordChanges` queues every write to a synced table in the outbox. Off only for the
+   * connection that writes rows arriving from the account.
+   */
+  constructor(name = 'nodues', { recordChanges = true } = {}) {
     super(name);
+    if (recordChanges) this.use(outboxMiddleware);
     this.version(1).stores({
       bills: 'id, status, billedAt, updatedAt',
       billLines: 'id, billId, [billId+position]',
@@ -83,5 +100,7 @@ export class NoDuesDB extends Dexie {
       photos: 'id, billId',
       settings: 'key',
     });
+    // Rows changed on this phone and not yet sent to the account.
+    this.version(2).stores({ outbox: 'id, table' });
   }
 }
