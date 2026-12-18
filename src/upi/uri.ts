@@ -1,11 +1,10 @@
 import type { Paise } from '../domain/types.ts';
+import { formatDayMonth } from '../lib/dates.ts';
 import { assertPaise, paiseToDecimal } from '../lib/money.ts';
 import { validateUpiId } from './vpa.ts';
 
 /** UPI apps truncate or reject long names and notes, so both are capped. */
 const MAX_TEXT = 50;
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
  * Makes text safe for a UPI field: printable ASCII only (some UPI apps reject
@@ -31,7 +30,7 @@ export function formatUpiAmount(paise: Paise): string {
 
 /** A short note for the request: "NoDues: Barbeque Nation 18 Dec". */
 export function buildUpiNote(restaurant: string | null, billedAt: Date): string {
-  const date = `${String(billedAt.getDate())} ${MONTHS[billedAt.getMonth()] ?? ''}`;
+  const date = formatDayMonth(billedAt);
   const prefix = 'NoDues: ';
   const room = MAX_TEXT - prefix.length - date.length - 1;
   const place = cleanUpiText(restaurant ?? '', room) || 'bill';
