@@ -1,17 +1,18 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowRight, Check, SlidersHorizontal, Users } from 'lucide-react';
 import { db } from '../../db/index.ts';
 import {
   adjustShares,
   setBillStatus,
+  restoreLineAssignments,
   setLineAssignees,
   setShares,
   toSplitInput,
   type BillPerson,
   type LoadedBill,
 } from '../../db/bills.ts';
-import type { BillLineRecord } from '../../db/schema.ts';
+import type { AssignmentRecord, BillLineRecord } from '../../db/schema.ts';
 import { formatInr } from '../../lib/money.ts';
 import { displayName } from '../../lib/names.ts';
 import { largestRemainder } from '../../split/largestRemainder.ts';
@@ -20,6 +21,7 @@ import { Avatar } from '../../ui/Avatar.tsx';
 import { Screen } from '../../ui/Screen.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
 import { Stepper } from '../../ui/Stepper.tsx';
+import { Toast } from '../../ui/Toast.tsx';
 import { buttonClass } from '../../ui/button.ts';
 import { WithBill } from './useBill.tsx';
 
@@ -44,6 +46,15 @@ function Assign({ loaded }: { loaded: LoadedBill }) {
   const [active, setActive] = useState<string>(people[0]?.id ?? EVERYONE);
   const [sheetLineId, setSheetLineId] = useState<string | null>(null);
   const [showError, setShowError] = useState(false);
+  // What an item was shared as before a tap took someone off it, for Undo.
+  const [undo, setUndo] = useState<{
+    message: string;
+    lineId: string;
+    before: AssignmentRecord[];
+  } | null>(null);
+  const dismissUndo = useCallback(() => {
+    setUndo(null);
+  }, []);
 
   const items = loaded.lines.filter((l) => l.kind === 'item');
   const chargesPaise = loaded.lines
@@ -56,12 +67,19 @@ function Assign({ loaded }: { loaded: LoadedBill }) {
   async function toggle(line: BillLineRecord) {
     setShowError(false);
     const shares = sharesOf(loaded, line.id);
+    const before = loaded.assignments.filter((a) => a.lineId === line.id);
+    const itemName = line.name.trim() || 'this item';
     if (active === EVERYONE) {
       const everyoneHasIt = people.every((p) => (shares.get(p.id) ?? 0) > 0);
       await setLineAssignees(db, billId, line.id, everyoneHasIt ? [] : people.map((p) => p.id));
+      if (everyoneHasIt) setUndo({ message: `Cleared ${itemName}`, lineId: line.id, before });
     } else {
       const has = (shares.get(active) ?? 0) > 0;
       await setShares(db, billId, line.id, active, has ? 0 : 1);
+      if (has) {
+        const who = activePerson?.isSelf ? 'you' : (activePerson?.name ?? 'them');
+        setUndo({ message: `Removed ${who} from ${itemName}`, lineId: line.id, before });
+      }
     }
   }
 
@@ -88,6 +106,17 @@ function Assign({ loaded }: { loaded: LoadedBill }) {
       back={{ to: `/bills/${billId}/people`, label: 'People' }}
       footer={
         <>
+          {undo && (
+            <Toast
+              message={undo.message}
+              actionLabel="Undo"
+              onAction={() => {
+                void restoreLineAssignments(db, billId, undo.lineId, undo.before);
+                setUndo(null);
+              }}
+              onDismiss={dismissUndo}
+            />
+          )}
           <p className="mb-2 text-subhead font-medium" aria-live="polite">
             {hint}
           </p>

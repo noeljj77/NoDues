@@ -1,4 +1,4 @@
-import { useRef, useState, type SyntheticEvent } from 'react';
+import { useCallback, useRef, useState, type SyntheticEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ArrowRight, Plus, X } from 'lucide-react';
@@ -6,12 +6,15 @@ import { db } from '../../db/index.ts';
 import {
   addPersonToBill,
   removePersonFromBill,
+  restorePerson,
   savedFriends,
   type LoadedBill,
+  type RemovedPerson,
 } from '../../db/bills.ts';
 import { displayName } from '../../lib/names.ts';
 import { Avatar } from '../../ui/Avatar.tsx';
 import { Screen } from '../../ui/Screen.tsx';
+import { Toast } from '../../ui/Toast.tsx';
 import { buttonClass } from '../../ui/button.ts';
 import { WithBill } from './useBill.tsx';
 
@@ -27,6 +30,15 @@ function People({ loaded }: { loaded: LoadedBill }) {
   const [name, setName] = useState('');
   const [showError, setShowError] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [removed, setRemoved] = useState<{ name: string; person: RemovedPerson } | null>(null);
+  const dismiss = useCallback(() => {
+    setRemoved(null);
+  }, []);
+
+  async function remove(personId: string, personName: string) {
+    const person = await removePersonFromBill(db, billId, personId);
+    if (person) setRemoved({ name: personName, person });
+  }
 
   const onBill = new Set(loaded.people.map((p) => p.id));
   const suggestions =
@@ -65,6 +77,17 @@ function People({ loaded }: { loaded: LoadedBill }) {
       back={{ to: `/bills/${billId}/lines`, label: 'Items' }}
       footer={
         <>
+          {removed && (
+            <Toast
+              message={`Removed ${removed.name}`}
+              actionLabel="Undo"
+              onAction={() => {
+                void restorePerson(db, removed.person);
+                setRemoved(null);
+              }}
+              onDismiss={dismiss}
+            />
+          )}
           <p className="mb-2 text-subhead text-label-2">
             {friends.length === 0
               ? 'Just you so far'
@@ -103,7 +126,7 @@ function People({ loaded }: { loaded: LoadedBill }) {
                 <button
                   type="button"
                   aria-label={`Remove ${person.name}`}
-                  onClick={() => void removePersonFromBill(db, billId, person.id)}
+                  onClick={() => void remove(person.id, person.name)}
                   className="grid h-11 w-11 shrink-0 place-items-center text-label-3 transition-opacity active:opacity-50"
                 >
                   <X aria-hidden size={18} />
