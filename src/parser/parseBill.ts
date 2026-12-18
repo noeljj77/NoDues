@@ -74,13 +74,13 @@ const numbersOf = (tokens: readonly Token[]) =>
   tokens.flatMap((token) => (token.number ? [token.number] : []));
 
 /**
- * Bills that print paise (“240.00”) never print an amount without them, so on such a bill
- * a bare whole number at the end of a line (a table number, a pincode) is not money.
+ * The amount at the end of a line. With `paiseOnly`, a bare whole number (a table number, a
+ * pincode) doesn't count: used where the bill prints its money with paise ("240.00").
  */
-function amountOf(row: Row, decimalBill: boolean): BillNumber | null {
+function amountOf(row: Row, paiseOnly: boolean): BillNumber | null {
   const last = row.tail.at(-1)?.number;
   if (!last) return null;
-  if (decimalBill && !last.decimals) return null;
+  if (paiseOnly && !last.decimals) return null;
   if (!last.decimals && !last.grouped && Math.abs(last.paise) > 9_999_900) return null;
   return last;
 }
@@ -310,6 +310,10 @@ export function parseBill(lines: readonly ReadLine[]): ParsedBill {
   let printedSubtotalPaise: Paise | null = null;
   let printedTotalPaise: Paise | null = null;
   const parsed: ParsedLine[] = [];
+  // Whether the first item's amount had paise. Some bills print items in whole rupees and
+  // only the taxes with paise, so whole numbers are refused only above the items, or when
+  // the items themselves have paise.
+  let itemPaise: boolean | null = null;
 
   rows.forEach((row, index) => {
     if (row.role === 'columns') {
@@ -317,7 +321,12 @@ export function parseBill(lines: readonly ReadLine[]): ParsedBill {
       return;
     }
     if (row.role === 'noise' || row.date) return;
-    const amount = amountOf(row, decimalBill);
+    // Above the items a lone whole number is a pincode or table number; "Lassi 3 180" is not.
+    const loneNumber = numbersOf(row.tail).length < 2;
+    const amount = amountOf(
+      row,
+      decimalBill && (zone === 'head' ? loneNumber : itemPaise !== false),
+    );
 
     if (!amount) {
       const letters = row.head
@@ -364,6 +373,7 @@ export function parseBill(lines: readonly ReadLine[]): ParsedBill {
     }
     if (zone === 'head' || zone === 'items') {
       zone = 'items';
+      itemPaise ??= amount.decimals;
       parsed.push(lineFrom(row, 'item', amount));
     } else if (zone === 'charges') {
       parsed.push(lineFrom(row, 'other', amount));

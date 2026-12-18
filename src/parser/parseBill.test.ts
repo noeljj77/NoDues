@@ -179,6 +179,27 @@ describe('parseBill', () => {
     expect(bill.lines.map((line) => line.kind)).toEqual(['item', 'tax']);
   });
 
+  it('reads items in whole rupees when only the taxes have paise', () => {
+    const bill = parseBill(
+      read(`
+        CHAI STOP
+        HSR Layout Sector 2
+        Lassi 3 180
+        Chai 4 80
+        CGST 2.5% 6.50
+        SGST 2.5% 6.50
+        Total 273.00
+      `),
+    );
+    expect(bill.lines.map((l) => [l.kind, l.name, l.qty, l.amountPaise])).toEqual([
+      ['item', 'Lassi', 3, 18000],
+      ['item', 'Chai', 4, 8000],
+      ['tax', 'CGST 2.5%', 1, 650],
+      ['tax', 'SGST 2.5%', 1, 650],
+    ]);
+    expect(bill.printedTotalPaise).toBe(27300);
+  });
+
   it('turns an all-capitals dish into title case', () => {
     expect(items('PANEER BUTTER MASALA 1 280.00 280.00')[0]?.name).toBe('Paneer Butter Masala');
   });
