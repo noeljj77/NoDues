@@ -18,11 +18,7 @@ export function SettingsScreen() {
           Your payment details
         </h2>
         {self !== undefined && (
-          <PayerDetailsForm
-            key={self?.id ?? 'new'}
-            self={self ?? { name: '', upiId: null }}
-            submitLabel="Save details"
-          />
+          <PayerDetailsForm self={self ?? { name: '', upiId: null }} submitLabel="Save details" />
         )}
       </section>
       <GroupedList

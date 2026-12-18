@@ -70,7 +70,7 @@ function People({ loaded }: { loaded: LoadedBill }) {
               ? 'Just you so far'
               : `You and ${friends.length === 1 ? '1 friend' : `${String(friends.length)} friends`}`}
           </p>
-          {showError && (
+          {showError && friends.length === 0 && (
             <p role="alert" className="mb-2 text-footnote text-danger">
               Add at least one friend to split with.
             </p>

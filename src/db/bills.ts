@@ -214,6 +214,28 @@ export async function setShares(
   });
 }
 
+/**
+ * Changes one person's shares of an item by `delta`, from what's stored, kept
+ * between 0 and `max`. Quick repeated taps each count, even before the screen
+ * has caught up with the previous one.
+ */
+export async function adjustShares(
+  db: NoDuesDB,
+  billId: Id,
+  lineId: Id,
+  personId: Id,
+  delta: number,
+  max = 99,
+): Promise<void> {
+  await db.transaction('rw', db.bills, db.assignments, async () => {
+    const current = (await db.assignments.get([lineId, personId]))?.shares ?? 0;
+    const shares = Math.min(max, Math.max(0, current + delta));
+    if (shares === 0) await db.assignments.delete([lineId, personId]);
+    else await db.assignments.put({ billId, lineId, personId, shares });
+    await touch(db, billId);
+  });
+}
+
 /** Gives an item to exactly these people, one share each. */
 export async function setLineAssignees(
   db: NoDuesDB,

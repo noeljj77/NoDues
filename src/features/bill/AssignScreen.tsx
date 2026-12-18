@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { ArrowRight, Check, SlidersHorizontal, Users } from 'lucide-react';
 import { db } from '../../db/index.ts';
 import {
+  adjustShares,
   setBillStatus,
   setLineAssignees,
   setShares,
@@ -388,7 +389,16 @@ function SharesEditor({ line, people, payerId, shares }: SharesEditorProps) {
               min={0}
               max={MAX_SHARES}
               label={`${displayName(person)}’s shares of ${line.name}`}
-              onChange={(value) => void setShares(db, line.billId, line.id, person.id, value)}
+              onChange={(value) =>
+                void adjustShares(
+                  db,
+                  line.billId,
+                  line.id,
+                  person.id,
+                  value - (counts[i] ?? 0),
+                  MAX_SHARES,
+                )
+              }
             />
           </li>
         ))}

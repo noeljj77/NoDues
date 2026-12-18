@@ -5,6 +5,7 @@ import { splitBill } from '../split/splitBill.ts';
 import { NoDuesDB } from './schema.ts';
 import {
   addPersonToBill,
+  adjustShares,
   billTitle,
   createDraftBill,
   deleteBill,
@@ -185,6 +186,24 @@ describe('people on a bill', () => {
     expect(people.map((p) => p.id)).toEqual([self.id]);
     expect(assignments.map((a) => a.personId)).toEqual([self.id]);
     await expect(removePersonFromBill(db, billId, self.id)).rejects.toThrow();
+  });
+});
+
+describe('adjusting shares', () => {
+  it('counts every quick tap from what is stored, within 0 and the maximum', async () => {
+    const billId = await createDraftBill(db);
+    const self = (await getSelf(db)).id;
+    const shake = item('Oreo Shake', 3, 18000);
+    await saveLines(db, billId, [shake]);
+    await Promise.all([
+      adjustShares(db, billId, shake.id, self, 1),
+      adjustShares(db, billId, shake.id, self, 1),
+    ]);
+    expect((await load(billId)).assignments[0]?.shares).toBe(2);
+    await adjustShares(db, billId, shake.id, self, 5, 3);
+    expect((await load(billId)).assignments[0]?.shares).toBe(3);
+    await adjustShares(db, billId, shake.id, self, -9);
+    expect((await load(billId)).assignments).toEqual([]);
   });
 });
 
