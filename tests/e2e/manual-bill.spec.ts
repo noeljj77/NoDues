@@ -1,0 +1,172 @@
+import { expect, test, type Page } from '@playwright/test';
+import jsQR from 'jsqr';
+
+/** Draws a QR SVG's path into pixels and decodes it, as a phone camera would. */
+function decodeQrSvg(svg: string): string | null {
+  const viewBox = /viewBox="0 0 (\d+) \d+"/.exec(svg);
+  const d = /<path fill="#000" d="([^"]*)"/.exec(svg);
+  if (!viewBox?.[1] || d?.[1] === undefined) return null;
+  const scale = 4;
+  const width = Number(viewBox[1]) * scale;
+  const pixels = new Uint8ClampedArray(width * width * 4).fill(255);
+  for (const [, x, y, w] of d[1].matchAll(/M(\d+) (\d+)h(\d+)v1h-\d+z/g)) {
+    for (let mx = Number(x); mx < Number(x) + Number(w); mx++) {
+      for (let py = Number(y) * scale; py < (Number(y) + 1) * scale; py++) {
+        for (let px = mx * scale; px < (mx + 1) * scale; px++) {
+          const i = (py * width + px) * 4;
+          pixels[i] = pixels[i + 1] = pixels[i + 2] = 0;
+        }
+      }
+    }
+  }
+  return jsQR(pixels, width, width)?.data ?? null;
+}
+
+async function addItem(page: Page, n: number, name: string, price: string, qty = 1) {
+  if (n > 1) await page.getByRole('button', { name: 'Add item' }).click();
+  await page.getByLabel(`Name of item ${String(n)}`).fill(name);
+  await page.getByLabel(`Price of one ${name}, in rupees`).fill(price);
+  for (let i = 1; i < qty; i++) {
+    await page.getByRole('button', { name: `Increase ${name} quantity` }).click();
+  }
+}
+
+async function addCharge(page: Page, kind: string, name: string, amount: string) {
+  await page.getByRole('button', { name: `Add ${kind}` }).click();
+  // The new charge's amount field takes focus.
+  await page.keyboard.type(amount);
+  await page.getByLabel(`${kind} name`).last().fill(name);
+}
+
+async function give(page: Page, person: string, items: string[]) {
+  await page.getByRole('radio', { name: person, exact: true }).click();
+  for (const item of items) {
+    const row = page.getByRole('button', { name: new RegExp(`^${item},`) });
+    await row.click();
+    await expect(row).toHaveAttribute('aria-pressed', 'true');
+  }
+}
+
+test('a typed 6-item bill for 4 people produces correct pay cards', async ({ page }) => {
+  await page.goto('/settings');
+  await page.getByLabel('Name').fill('Noel');
+  await page.getByLabel('UPI ID').fill('noel@okaxis');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
+
+  // Items
+  await page.getByRole('link', { name: 'Bills' }).click();
+  await page.getByRole('link', { name: 'Type a bill' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Items' })).toBeVisible();
+  await page.getByLabel('Restaurant').fill('Truffles');
+  await addItem(page, 1, 'Classic Burger', '320');
+  await addItem(page, 2, 'Peri Peri Fries', '180', 2);
+  await addItem(page, 3, 'Oreo Shake', '180', 3);
+  await addItem(page, 4, 'Alfredo Pasta', '410');
+  await addItem(page, 5, 'Caesar Salad', '275');
+  await addItem(page, 6, 'Brownie Sundae', '220');
+  await addCharge(page, 'Tax', 'CGST 2.5%', '53.13');
+  await addCharge(page, 'Tax', 'SGST 2.5%', '53.13');
+  await addCharge(page, 'Service charge', 'Service charge', '106.25');
+  await addCharge(page, 'Round-off', 'Round off', '0.51');
+  await page.getByRole('button', { name: 'Round-off adds. Make it subtract' }).click();
+  await expect(page.getByLabel('Bill total')).toHaveText('₹2,337.00');
+  await page.getByRole('button', { name: 'Add people' }).click();
+
+  // People
+  await expect(page.getByRole('heading', { level: 1, name: 'Who’s splitting' })).toBeVisible();
+  for (const name of ['Asha', 'Ravi', 'Zoya']) {
+    await page.getByLabel('Friend’s name').fill(name);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('list', { name: 'People on this bill' })).toContainText(name);
+  }
+  await page.getByRole('button', { name: 'Assign items' }).click();
+
+  // Who had what
+  await expect(page.getByRole('heading', { level: 1, name: 'Who had what' })).toBeVisible();
+  await give(page, 'Everyone', ['Brownie Sundae']);
+  await give(page, 'You', ['Classic Burger', 'Peri Peri Fries']);
+  await give(page, 'Ravi', ['Peri Peri Fries', 'Alfredo Pasta']);
+  await give(page, 'Zoya', ['Caesar Salad']);
+  await expect(page.getByRole('button', { name: '1 item left to assign' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Set shares for Oreo Shake' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Oreo Shake' });
+  await sheet.getByRole('button', { name: 'Increase Asha’s shares of Oreo Shake' }).click();
+  await sheet.getByRole('button', { name: 'Increase Asha’s shares of Oreo Shake' }).click();
+  await sheet.getByRole('button', { name: 'Increase Zoya’s shares of Oreo Shake' }).click();
+  await expect(sheet).toContainText('₹360.00');
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'See amounts' }).click();
+
+  // Pay cards
+  await expect(page.getByRole('heading', { level: 1, name: 'Truffles' })).toBeVisible();
+  await expect(page.getByText('Shares add up to')).toContainText('₹2,337.00');
+  const cards = page.getByRole('list', { name: 'What everyone owes' }).getByRole('article');
+  await expect(cards).toHaveCount(4);
+  const expected = [
+    ['Ravi', '₹709.35'],
+    ['Your share', '₹610.37'],
+    ['Zoya', '₹560.88'],
+    ['Asha', '₹456.40'],
+  ] as const;
+  for (const [i, [name, amount]] of expected.entries()) {
+    await expect(cards.nth(i).getByRole('heading')).toHaveText(name);
+    await expect(cards.nth(i)).toContainText(amount);
+  }
+
+  const yours = page.getByRole('article', { name: 'Your share' });
+  await expect(yours.getByRole('img')).toHaveCount(0);
+
+  const ravi = page.getByRole('article', { name: 'Ravi' });
+  const href = await ravi.getByRole('link', { name: 'Pay with UPI' }).getAttribute('href');
+  expect(href).toMatch(
+    /^upi:\/\/pay\?pa=noel@okaxis&pn=Noel&am=709\.35&cu=INR&tn=NoDues%3A%20Truffles%20/,
+  );
+
+  const qr = ravi.getByRole('img', { name: 'UPI QR code for Ravi to pay ₹709.35' });
+  const svg = await qr.evaluate((el) => el.outerHTML);
+  expect(decodeQrSvg(svg)).toBe(href);
+
+  const whatsapp = await ravi.getByRole('link', { name: /WhatsApp/ }).getAttribute('href');
+  const message = decodeURIComponent(whatsapp?.replace('https://wa.me/?text=', '') ?? '');
+  expect(message).toContain('Hi Ravi, here’s your share of the bill at Truffles');
+  expect(message).toContain('• Alfredo Pasta: ₹410.00');
+  expect(message).toContain('Your share: ₹709.35');
+  expect(message).toContain('Pay Noel on UPI: noel@okaxis');
+
+  // The bill waits on the Bills tab.
+  await page.getByRole('link', { name: 'Bills' }).click();
+  await expect(page.getByRole('link', { name: /Truffles/ })).toContainText('₹2,337.00');
+});
+
+test('results stay blocked until every item is assigned', async ({ page }) => {
+  await page.goto('/new/manual');
+  await addItem(page, 1, 'Masala Dosa', '120');
+  await addItem(page, 2, 'Filter Coffee', '40');
+  await page.getByRole('button', { name: 'Add people' }).click();
+  await page.getByRole('button', { name: 'Assign items' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Add at least one friend to split with.');
+  await page.getByLabel('Friend’s name').fill('Kiran');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('list', { name: 'People on this bill' })).toContainText('Kiran');
+  await page.getByRole('button', { name: 'Assign items' }).click();
+
+  await give(page, 'Kiran', ['Masala Dosa']);
+  await page.getByRole('button', { name: '1 item left to assign' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Give every item to someone first.');
+  await expect(page).toHaveURL(/\/assign$/);
+});
+
+test('the items screen explains what to fix', async ({ page }) => {
+  await page.goto('/new/manual');
+  await page.getByLabel('Name of item 1').fill('Chai');
+  await page.getByLabel('Price of one Chai, in rupees').fill('12.345');
+  await page.getByRole('button', { name: 'Add people' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Check the prices marked in red.');
+  await expect(page.getByLabel('Price of one Chai, in rupees')).toHaveAttribute(
+    'aria-invalid',
+    'true',
+  );
+  await expect(page).toHaveURL(/\/lines$/);
+});
