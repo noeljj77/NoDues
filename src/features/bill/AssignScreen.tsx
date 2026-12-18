@@ -91,7 +91,8 @@ function Assign({ loaded }: { loaded: LoadedBill }) {
       });
       return;
     }
-    await setBillStatus(db, billId, 'sent');
+    // A settled bill opened from History to fix something stays settled.
+    if (loaded.bill.status !== 'settled') await setBillStatus(db, billId, 'sent');
     await navigate(`/bills/${billId}`);
   }
 
