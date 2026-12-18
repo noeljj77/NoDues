@@ -8,8 +8,8 @@ _Last updated: 18 December 2026_
 | 2. Split engine and UPI      | Done                                        |
 | 3. Manual bill flow          | Done, waiting for real-phone UPI checks     |
 | 4. OCR                       | Done, waiting for the iPhone 12 speed check |
-| 5. Parser and review screen  | Next                                        |
-| 6. Polish                    | Not started                                 |
+| 5. Parser and review screen  | Done, waiting for real bill photos          |
+| 6. Polish                    | Next                                        |
 | 7. Accounts and sync (later) | Not started                                 |
 | 8. Showcase                  | Not started                                 |
 
@@ -32,6 +32,23 @@ Acceptance:
 - [ ] Installs to the iPhone Home Screen and opens full screen. Covered by tests for the manifest, icons and meta tags; needs a check on a real iPhone over HTTPS (see the checklist in PWA_SETUP.md).
 - [x] CI runs typecheck, lint and tests on every push.
 - [x] git log shows only noeljj77, and no private tooling files are in the repo.
+
+## Phase 5: Parser and review screen
+
+Built:
+
+- **Test bills** (`scripts/make-test-bills.mjs`): 19 invented bills, from cafés to dhabas, rendered as photos with tilt, crumpling, skew, fading, shadows, two-line items, whole-rupee prices, service charge, discounts, IGST, packing and round-off. Each has an `.expected.json` (what's printed) and what both readers saw on it (`scripts/read-test-bills.mjs`).
+- **Parser** (`src/parser/`, pure TypeScript): reads numbers with common misreads fixed (O→0, l→1, S→5), Indian grouping and a comma as decimal point; finds the restaurant, items (name, quantity, price, amount), tax, service, discount, round-off and other charges, and the printed subtotal and total. Joins items wrapped over two lines. Keeps numbers that belong to a dish's name ("Chicken 65"). When the quantity, price and amount disagree, the printed amount wins and the line is marked to check.
+- **Check the bill** (`/bills/:id/lines` for scanned bills): the photo sits above the lines and follows you down the page; tapping or editing a line frames its box on the photo. Tap the photo to open it full screen with pinch, drag, double-tap and zoom buttons. Doubtful prices have an amber underline and a note ("The bill shows 2 × ₹90.00 for ₹160.00"), with a Looks right button. Each line has options: split into two, join with the next, delete (with Undo). The printed total is editable, and the footer says "Lines add up to the printed total" or how much the lines are short or over.
+- The old "What NoDues read" screen is gone; scanned drafts reopen on the review screen.
+
+Checks: typecheck, lint and formatting clean; 264 unit tests and 18 iPhone WebKit tests pass. The browser journey scans a tilted bill, checks every line and the total, breaks and fixes a price, deletes and restores a line, opens the full-screen photo, then adds a friend, assigns everything and checks the pay cards.
+
+Acceptance:
+
+- [x] At least 85% of item lines parse correctly with no edits: 100% of 95 item lines across 19 test bills with the main reader (every bill exact, including totals); 86% with the backup reader.
+- [x] Every parse that doesn't match the printed total shows the gap (unit tests and the browser journey).
+- [ ] The brief asks for at least 15 real bill photos. The test bills are invented, because real ones would be public in the repo; real photos are still needed (see below).
 
 ## Phase 4: OCR
 
@@ -103,7 +120,10 @@ Acceptance:
 - **Your name and UPI ID are asked for on the pay cards** the first time, as well as in Settings, so the first bill doesn't need a detour.
 - **Friends are matched by name** across bills (ignoring case), so a saved friend is reused when you type their name again.
 - **Empty drafts are cleared** when you return to the Bills tab.
-- **Paid tracking, History, undo and deleting bills** are Phase 6, as planned; bills stay on the Bills tab until then.
+- **Paid tracking, History and deleting bills** are Phase 6, as planned; bills stay on the Bills tab until then.
+- **Test bills are invented, not real photos**, so the public repo holds no one's real bill. They cover the layouts and damage the brief lists.
+- **On bills that print paise, a bare whole number is not read as money above the items** (table numbers, pincodes), unless the items themselves are in whole rupees.
+- **Reviewing and editing share one screen**: scanned bills open on the same items screen as typed ones, with the photo, notes and total check added.
 - **Status bar style `default`** with light and dark `theme-color`; needs confirming on a real iPhone.
 
 ## Known issues
@@ -118,7 +138,8 @@ Acceptance:
 3. Send a WhatsApp message from a card.
 4. Scan a real restaurant bill and time it from tapping the photo to seeing the lines (target: under 8 seconds on an iPhone 12; the first scan also downloads the reader).
 5. Turn on Airplane Mode and scan again.
+6. Scan 15 or more real restaurant bills and note which lines needed fixing. Send the photos only if you're happy for them to be public.
 
-## Next: Phase 5
+## Next: Phase 6
 
-Parser and review screen: at least 15 real bill fixtures, the parser, the photo-linked review screen and the total check.
+Polish: paid tracking, History, saved friends, undo, empty states, dark mode and an accessibility pass.
