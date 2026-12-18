@@ -9,35 +9,90 @@ test.setTimeout(120_000);
 
 async function scan(page: Page, name: string) {
   await page.getByLabel('Choose from Photos').setInputFiles(photo(name));
-  await expect(page.getByRole('heading', { level: 1, name: 'What NoDues read' })).toBeVisible({
+  await expect(page.getByRole('heading', { level: 1, name: 'Check the bill' })).toBeVisible({
     timeout: 90_000,
   });
 }
 
-test('a tilted bill photo is straightened and read line by line', async ({ page }) => {
-  await page.goto('/');
+const items = [
+  ['Paneer Tikka', '220.00'],
+  ['Butter Naan', '60.00'],
+  ['Dal Makhani', '280.00'],
+  ['Jeera Rice', '150.00'],
+  ['Masala Chaas', '70.00'],
+  ['Gulab Jamun', '90.00'],
+] as const;
+
+test('a scanned bill is checked, fixed, split and paid', async ({ page }) => {
+  await page.goto('/settings');
+  await page.getByLabel('Name').fill('Noel');
+  await page.getByLabel('UPI ID').fill('noel@okaxis');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Bills' }).click();
   await page.getByRole('link', { name: 'Scan a bill' }).click();
   await expect(page.getByText('It’s never uploaded.')).toBeVisible();
   await expect(page.getByText('Your first scan downloads the bill reader')).toBeVisible();
   await scan(page, 'tilted-bill');
 
-  const lines = page.getByRole('list').getByRole('button');
-  for (const text of [
-    'HOTEL SAGAR RATNA',
-    'Paneer Tikka 2 220.00 440.00',
-    'Gulab Jamun 2 90.00 180.00',
-    'CGST 2.5% 41.25',
-    'Round Off -0.50',
-    'Grand Total 1732.00',
-  ]) {
-    await expect(lines.filter({ hasText: text })).toHaveCount(1);
+  // What was read: the straightened photo, the items, charges and the printed total.
+  await expect(page.getByRole('button', { name: 'Open the bill photo full screen' })).toBeVisible();
+  await expect(page.getByLabel('Restaurant')).toHaveValue('Hotel Sagar Ratna');
+  await expect(page.getByLabel('Printed total')).toHaveValue('1732.00');
+  for (const [i, [name, price]] of items.entries()) {
+    await expect(page.getByLabel(`Name of item ${String(i + 1)}`)).toHaveValue(name);
+    await expect(page.getByLabel(`Price of one ${name}, in rupees`)).toHaveValue(price);
   }
-  await expect(page.getByRole('img', { name: 'The bill photo' })).toBeVisible();
+  await expect(page.getByLabel('CGST 2.5% amount, in rupees')).toHaveValue('41.25');
+  await expect(page.getByLabel('Round Off amount, in rupees')).toHaveValue('0.50');
+  await expect(page.getByText('Lines add up to the printed total')).toBeVisible();
 
-  // The scanned bill waits on the Bills tab and opens back to what was read.
-  await page.getByRole('link', { name: 'Bills' }).click();
-  await page.getByRole('link', { name: /Bill on/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'What NoDues read' })).toBeVisible();
+  // A wrong price shows the gap to the printed total; putting it right clears it.
+  const dal = page.getByLabel('Price of one Dal Makhani, in rupees');
+  await dal.fill('290');
+  await expect(page.getByText('₹10.00 over the printed total')).toBeVisible();
+  await dal.fill('280');
+  await expect(page.getByText('Lines add up to the printed total')).toBeVisible();
+
+  // Deleting a line can be undone.
+  await page.getByRole('button', { name: 'Options for Gulab Jamun' }).click();
+  await page
+    .getByRole('dialog', { name: 'Gulab Jamun' })
+    .getByRole('button', { name: 'Delete line' })
+    .click();
+  await expect(page.getByLabel('Price of one Gulab Jamun, in rupees')).toHaveCount(0);
+  await expect(page.getByText('₹180.00 short of the printed total')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByLabel('Price of one Gulab Jamun, in rupees')).toHaveValue('90.00');
+  await expect(page.getByText('Lines add up to the printed total')).toBeVisible();
+
+  // The full-screen photo opens and closes.
+  await page.getByRole('button', { name: 'Open the bill photo full screen' }).click();
+  const viewer = page.getByRole('dialog', { name: 'Bill photo' });
+  await viewer.getByRole('button', { name: 'Zoom in' }).click();
+  await viewer.getByRole('button', { name: 'Done' }).click();
+  await expect(viewer).toBeHidden();
+
+  await page.getByRole('button', { name: 'Add people' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Who’s splitting' })).toBeVisible();
+  await page.getByLabel('Friend’s name').fill('Bea');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('list', { name: 'People on this bill' })).toContainText('Bea');
+  await page.getByRole('button', { name: 'Assign items' }).click();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Who had what' })).toBeVisible();
+  await page.getByRole('radio', { name: 'Everyone', exact: true }).click();
+  for (const [name] of items) {
+    const row = page.getByRole('button', { name: new RegExp(`^${name},`) });
+    await row.click();
+    await expect(row).toHaveAttribute('aria-pressed', 'true');
+  }
+  await page.getByRole('button', { name: 'See amounts' }).click();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Hotel Sagar Ratna' })).toBeVisible();
+  await expect(page.getByText('Shares add up to')).toContainText('₹1,732.00');
+  await expect(page.getByRole('article', { name: 'Bea' })).toContainText('₹866.00');
 });
 
 test('scanning works offline after the first scan', async ({ page, context }) => {
@@ -56,7 +111,8 @@ test('scanning works offline after the first scan', async ({ page, context }) =>
   await page.goto('/new/scan');
   await expect(page.getByText('Your first scan downloads the bill reader')).toHaveCount(0);
   await scan(page, 'tilted-bill');
-  await expect(page.getByRole('button', { name: /Grand Total 1732\.00/ })).toBeVisible();
+  await expect(page.getByLabel('Printed total')).toHaveValue('1732.00');
+  await expect(page.getByText('Lines add up to the printed total')).toBeVisible();
 });
 
 test('stopping a scan goes back to the start', async ({ page }) => {
