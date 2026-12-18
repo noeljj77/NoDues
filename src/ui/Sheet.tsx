@@ -16,6 +16,9 @@ interface SheetProps {
 export function Sheet({ open, onClose, title, subtitle, children }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  // Only a press that starts and ends on the backdrop closes the sheet, so the
+  // finger lifting after a long-press that opened it doesn't close it again.
+  const pressedBackdrop = useRef(false);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -29,9 +32,13 @@ export function Sheet({ open, onClose, title, subtitle, children }: SheetProps) 
       ref={ref}
       aria-labelledby={titleId}
       onClose={onClose}
+      onPointerDown={(e) => {
+        // A press on the dialog element itself is a press on the backdrop.
+        pressedBackdrop.current = e.target === e.currentTarget;
+      }}
       onClick={(e) => {
-        // A click on the dialog element itself is a click on the backdrop.
-        if (e.target === e.currentTarget) onClose();
+        if (pressedBackdrop.current && e.target === e.currentTarget) onClose();
+        pressedBackdrop.current = false;
       }}
       className="sheet pb-safe fixed inset-x-0 top-auto bottom-0 m-0 mx-auto max-h-[85dvh] w-full max-w-xl overflow-y-auto rounded-t-sheet bg-bg p-0 text-label backdrop:bg-black/40"
     >
