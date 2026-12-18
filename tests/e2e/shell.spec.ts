@@ -19,6 +19,20 @@ test.describe('app shell on iPhone', () => {
     }
   });
 
+  test('a tab opens at the top even if the last one was scrolled', async ({ page }) => {
+    await page.goto('/settings');
+    await page.evaluate(() => {
+      document.body.style.minHeight = '5000px';
+      window.scrollTo(0, 1500);
+    });
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'History' })
+      .click();
+    await expect(page.getByRole('heading', { level: 1, name: 'History' })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
   test('tabs and buttons are at least 44 points tall', async ({ page }) => {
     await page.goto('/');
     const targets = [
