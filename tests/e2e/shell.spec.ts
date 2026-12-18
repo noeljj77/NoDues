@@ -1,0 +1,55 @@
+import { expect, test } from '@playwright/test';
+
+test.describe('app shell on iPhone', () => {
+  test('opens on Bills with ways to start a bill', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { level: 1, name: 'Bills' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Scan a bill' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Type a bill' })).toBeVisible();
+  });
+
+  test('tab bar moves between the four tabs', async ({ page }) => {
+    await page.goto('/');
+    const tabs = page.getByRole('navigation', { name: 'Main' });
+
+    for (const name of ['History', 'Friends', 'Settings', 'Bills']) {
+      await tabs.getByRole('link', { name }).click();
+      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+      await expect(tabs.getByRole('link', { name })).toHaveAttribute('aria-current', 'page');
+    }
+  });
+
+  test('tabs and buttons are at least 44 points tall', async ({ page }) => {
+    await page.goto('/');
+    const targets = [
+      ...(await page.getByRole('navigation', { name: 'Main' }).getByRole('link').all()),
+      page.getByRole('link', { name: 'Scan a bill' }),
+      page.getByRole('link', { name: 'Type a bill' }),
+    ];
+    for (const target of targets) {
+      const box = await target.boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  test('a new bill screen has a back button to Bills', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Type a bill' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Type a bill' })).toBeVisible();
+    await page.getByRole('link', { name: 'Bills' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Bills' })).toBeVisible();
+  });
+
+  test('unknown pages show a way back', async ({ page }) => {
+    await page.goto('/no-such-page');
+    await expect(page.getByRole('heading', { level: 1, name: 'Not found' })).toBeVisible();
+    await page.getByRole('link', { name: 'Go to Bills' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Bills' })).toBeVisible();
+  });
+
+  test('settings promise that money and bill photos stay private', async ({ page }) => {
+    await page.goto('/settings');
+    await expect(page.getByText('never moves money')).toBeVisible();
+    await expect(page.getByText('never asks for your UPI PIN')).toBeVisible();
+  });
+});
