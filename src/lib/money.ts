@@ -23,6 +23,23 @@ export function formatInr(paise: Paise): string {
   return `${sign}₹${rupees}.${fraction}`;
 }
 
+/**
+ * Reads an amount the user typed, in rupees, as paise. Accepts "245.5", "₹1,113",
+ * "1,23,456.00", " 60 " and, if `allowNegative`, "-0.25". Returns null for
+ * anything else, including more than two decimals, so nothing is silently rounded.
+ * Parsed from the digits, never through a float.
+ */
+export function parseRupees(input: string, { allowNegative = false } = {}): Paise | null {
+  const text = input.replace(/[₹,\s]/g, '').replace(/^rs\.?/i, '');
+  const match = /^([-−]?)(\d{0,11})(?:\.(\d{0,2}))?$/.exec(text);
+  if (!match) return null;
+  const [, sign = '', rupees = '', fraction] = match;
+  if (rupees === '' && !fraction) return null;
+  if (sign && !allowNegative) return null;
+  const paise = Number(rupees || '0') * 100 + Number((fraction ?? '').padEnd(2, '0'));
+  return sign && paise !== 0 ? -paise : paise;
+}
+
 /** Paise as a plain decimal with two places and no grouping: 54251 → "542.51". */
 export function paiseToDecimal(paise: Paise): string {
   assertPaise(paise);

@@ -1,0 +1,219 @@
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { newId } from '../lib/ids.ts';
+import { splitBill } from '../split/splitBill.ts';
+import { NoDuesDB } from './schema.ts';
+import {
+  addPersonToBill,
+  billTitle,
+  createDraftBill,
+  deleteBill,
+  getSelf,
+  listOpenBills,
+  loadBill,
+  removePersonFromBill,
+  saveBillDetails,
+  saveLines,
+  savedFriends,
+  setBillStatus,
+  setLineAssignees,
+  setShares,
+  toSplitInput,
+  updateSelf,
+  type DraftLine,
+} from './bills.ts';
+
+let db: NoDuesDB;
+
+beforeEach(async () => {
+  db = new NoDuesDB(`test-${newId()}`);
+  await db.open();
+});
+
+afterEach(async () => {
+  await db.delete();
+});
+
+function item(name: string, qty: number, unitPaise: number): DraftLine {
+  return {
+    id: newId(),
+    kind: 'item',
+    name,
+    qty,
+    unitPaise,
+    amountPaise: qty * unitPaise,
+    confidence: 1,
+    bbox: null,
+    source: 'manual',
+  };
+}
+
+function charge(kind: DraftLine['kind'], name: string, amountPaise: number): DraftLine {
+  return { ...item(name, 1, amountPaise), kind, unitPaise: null };
+}
+
+async function load(billId: string) {
+  const loaded = await loadBill(db, billId);
+  if (!loaded) throw new Error('bill missing');
+  return loaded;
+}
+
+describe('the phone owner', () => {
+  it('is created once and can be updated', async () => {
+    const first = await getSelf(db);
+    const again = await getSelf(db);
+    expect(again.id).toBe(first.id);
+    await updateSelf(db, { name: 'Arjun', upiId: 'arjun@okicici' });
+    expect(await getSelf(db)).toMatchObject({
+      name: 'Arjun',
+      upiId: 'arjun@okicici',
+      isSelf: true,
+    });
+  });
+});
+
+describe('bills', () => {
+  it('start as drafts paid by the phone owner, who comes first', async () => {
+    const billId = await createDraftBill(db, new Date(2026, 11, 18, 20));
+    const self = await getSelf(db);
+    const { bill, people, lines } = await load(billId);
+    expect(bill).toMatchObject({ status: 'draft', payerPersonId: self.id, restaurant: null });
+    expect(people.map((p) => p.id)).toEqual([self.id]);
+    expect(lines).toEqual([]);
+  });
+
+  it('are titled by restaurant, or by date', async () => {
+    const billId = await createDraftBill(db, new Date(2026, 11, 18, 20));
+    expect(billTitle((await load(billId)).bill)).toBe('Bill on 18 Dec');
+    await saveBillDetails(db, billId, {
+      restaurant: '  Barbeque Nation ',
+      billedAt: new Date(2026, 11, 18).toISOString(),
+    });
+    expect(billTitle((await load(billId)).bill)).toBe('Barbeque Nation');
+  });
+
+  it('save lines in order and drop assignments of removed lines', async () => {
+    const billId = await createDraftBill(db);
+    const self = await getSelf(db);
+    const naan = item('Butter Naan', 3, 6000);
+    const dal = item('Dal Makhani', 1, 26000);
+    await saveLines(db, billId, [naan, dal]);
+    await setShares(db, billId, naan.id, self.id, 2);
+    await setShares(db, billId, dal.id, self.id, 1);
+
+    await saveLines(db, billId, [dal, charge('tax', 'CGST', 650)]);
+    const { lines, assignments } = await load(billId);
+    expect(lines.map((l) => [l.name, l.position])).toEqual([
+      ['Dal Makhani', 0],
+      ['CGST', 1],
+    ]);
+    expect(assignments.map((a) => a.lineId)).toEqual([dal.id]);
+  });
+
+  it('drop assignments when an item becomes a charge', async () => {
+    const billId = await createDraftBill(db);
+    const self = await getSelf(db);
+    const sc = item('Service', 1, 5000);
+    await saveLines(db, billId, [sc]);
+    await setShares(db, billId, sc.id, self.id, 1);
+    await saveLines(db, billId, [{ ...sc, kind: 'service' }]);
+    expect((await load(billId)).assignments).toEqual([]);
+  });
+
+  it('list open bills with their totals, newest first, and leave out settled ones', async () => {
+    const a = await createDraftBill(db);
+    await saveLines(db, a, [item('Tea', 2, 2000)]);
+    const b = await createDraftBill(db);
+    await saveLines(db, b, [item('Coffee', 1, 15000), charge('discount', 'Discount', -1500)]);
+    const c = await createDraftBill(db);
+    await setBillStatus(db, c, 'settled');
+
+    const open = await listOpenBills(db);
+    expect(open.map((s) => [s.bill.id, s.totalPaise, s.peopleCount])).toEqual([
+      [b, 13500, 1],
+      [a, 4000, 1],
+    ]);
+  });
+
+  it('delete everything belonging to a bill', async () => {
+    const billId = await createDraftBill(db);
+    const tea = item('Tea', 1, 2000);
+    await saveLines(db, billId, [tea]);
+    await setShares(db, billId, tea.id, (await getSelf(db)).id, 1);
+    await deleteBill(db, billId);
+    expect(await loadBill(db, billId)).toBeUndefined();
+    expect(await db.billLines.count()).toBe(0);
+    expect(await db.billPeople.count()).toBe(0);
+    expect(await db.assignments.count()).toBe(0);
+  });
+});
+
+describe('people on a bill', () => {
+  it('are added in order and reuse saved friends by name', async () => {
+    const first = await createDraftBill(db);
+    const bea = await addPersonToBill(db, first, ' Bea ');
+    await addPersonToBill(db, first, 'Chetan');
+
+    const second = await createDraftBill(db);
+    const beaAgain = await addPersonToBill(db, second, 'bea');
+    expect(beaAgain).toBe(bea);
+    expect(await addPersonToBill(db, second, 'BEA')).toBe(bea);
+    expect((await load(second)).people.map((p) => p.name)).toEqual(['', 'Bea']);
+    expect((await load(first)).people.map((p) => [p.name, p.position])).toEqual([
+      ['', 0],
+      ['Bea', 1],
+      ['Chetan', 2],
+    ]);
+    expect((await savedFriends(db)).map((p) => p.name).sort()).toEqual(['Bea', 'Chetan']);
+  });
+
+  it('need a name', async () => {
+    const billId = await createDraftBill(db);
+    await expect(addPersonToBill(db, billId, '   ')).rejects.toThrow();
+  });
+
+  it('take their assignments with them when removed, but the payer stays', async () => {
+    const billId = await createDraftBill(db);
+    const self = await getSelf(db);
+    const bea = await addPersonToBill(db, billId, 'Bea');
+    const tea = item('Tea', 2, 2000);
+    await saveLines(db, billId, [tea]);
+    await setLineAssignees(db, billId, tea.id, [self.id, bea]);
+
+    await removePersonFromBill(db, billId, bea);
+    const { people, assignments } = await load(billId);
+    expect(people.map((p) => p.id)).toEqual([self.id]);
+    expect(assignments.map((a) => a.personId)).toEqual([self.id]);
+    await expect(removePersonFromBill(db, billId, self.id)).rejects.toThrow();
+  });
+});
+
+describe('the worked example, stored and split', () => {
+  it('matches the table to the paisa', async () => {
+    const billId = await createDraftBill(db);
+    const arjun = (await getSelf(db)).id;
+    const bea = await addPersonToBill(db, billId, 'Bea');
+    const chetan = await addPersonToBill(db, billId, 'Chetan');
+    const paneer = item('Paneer Tikka', 1, 44000);
+    const naan = item('Butter Naan', 3, 6000);
+    const lassi = item('Lassi', 2, 9000);
+    const dal = item('Dal Makhani', 1, 26000);
+    await saveLines(db, billId, [
+      paneer,
+      naan,
+      lassi,
+      dal,
+      charge('tax', 'CGST 2.5%', 2650),
+      charge('tax', 'SGST 2.5%', 2650),
+    ]);
+    await setLineAssignees(db, billId, paneer.id, [arjun, bea]);
+    await setShares(db, billId, naan.id, arjun, 2);
+    await setShares(db, billId, naan.id, chetan, 1);
+    await setLineAssignees(db, billId, lassi.id, [arjun, chetan]);
+    await setLineAssignees(db, billId, dal.id, [arjun, bea, chetan]);
+
+    const result = splitBill(toSplitInput(await load(billId)));
+    expect(result.people.map((p) => p.totalPaise)).toEqual([54251, 32200, 24849]);
+    expect(result.totalPaise).toBe(111300);
+  });
+});
