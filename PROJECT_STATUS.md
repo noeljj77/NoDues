@@ -2,16 +2,16 @@
 
 _Last updated: 18 December 2026_
 
-| Phase                        | Status                                    |
-| ---------------------------- | ----------------------------------------- |
-| 1. Scaffold                  | Done, waiting for checks on a real iPhone |
-| 2. Split engine and UPI      | Done                                      |
-| 3. Manual bill flow          | Done, waiting for real-phone UPI checks   |
-| 4. OCR                       | Next                                      |
-| 5. Parser and review screen  | Not started                               |
-| 6. Polish                    | Not started                               |
-| 7. Accounts and sync (later) | Not started                               |
-| 8. Showcase                  | Not started                               |
+| Phase                        | Status                                      |
+| ---------------------------- | ------------------------------------------- |
+| 1. Scaffold                  | Done, waiting for checks on a real iPhone   |
+| 2. Split engine and UPI      | Done                                        |
+| 3. Manual bill flow          | Done, waiting for real-phone UPI checks     |
+| 4. OCR                       | Done, waiting for the iPhone 12 speed check |
+| 5. Parser and review screen  | Next                                        |
+| 6. Polish                    | Not started                                 |
+| 7. Accounts and sync (later) | Not started                                 |
+| 8. Showcase                  | Not started                                 |
 
 ## Phase 1: Scaffold
 
@@ -32,6 +32,26 @@ Acceptance:
 - [ ] Installs to the iPhone Home Screen and opens full screen. Covered by tests for the manifest, icons and meta tags; needs a check on a real iPhone over HTTPS (see the checklist in PWA_SETUP.md).
 - [x] CI runs typecheck, lint and tests on every push.
 - [x] git log shows only noeljj77, and no private tooling files are in the repo.
+
+## Phase 4: OCR
+
+Built:
+
+- **Scan screen** (`/new/scan`): take a photo or choose one from Photos, with tips. While reading it shows the photo, the stage (straightening, first-time download with MB count, finding text, line N of M) and a Stop reading button. Clear errors for no internet on the first scan, unopenable files, no text found and failed reads.
+- **What NoDues read** (`/bills/:id/scan`): the photo, straightened the way the reader saw it, with a box round every line, and the lines listed; doubtful ones are marked Check and boxed in orange. Tapping a line highlights its box. Phase 5 replaces this with the parsed review.
+- **Image prep** (`src/ocr/imagePrep.ts`): shrink to 1600 px, greyscale, contrast stretch, and straightening by projection profile of the print's edges (ignores a dark table round the bill).
+- **PaddleOCR** (PP-OCRv5 mobile detection + English recognition, ONNX) on ONNX Runtime Web in a Web Worker. Detection post-processing, CTC decoding and line grouping are pure functions with tests. Each line keeps its box and confidence.
+- **Tesseract.js backup**: loaded only if a phone can't run PaddleOCR; reads the prepared photo in single-block mode.
+- **Offline**: the first scan downloads the runtime and models (about 27 MB uncompressed) with progress into Cache Storage; later scans need no network. Old files are cleared after app updates. The Tesseract backup is cached by the service worker. The scan and pay-card screens are lazy-loaded but precached.
+- Photos are stored as bytes, with what was read, in IndexedDB. Scanned drafts stay on the Bills tab.
+- Model sources, licences and checksums: `THIRD_PARTY_NOTICES.md`. Test bill photos come from `scripts/make-test-bills.mjs`.
+
+Checks: typecheck, lint and formatting clean; 193 unit tests and 18 iPhone WebKit tests pass. The browser tests scan a tilted bill and check every line, scan again offline after a reload, and stop a scan. On a desktop PC a bill reads in about 3 seconds.
+
+Acceptance:
+
+- [ ] A clear bill photo is read in under 8 seconds on an iPhone 12 (needs a real phone; see below).
+- [x] Scanning works offline after the first model download (iPhone WebKit test).
 
 ## Phase 3: Manual bill flow
 
@@ -96,7 +116,9 @@ Acceptance:
 1. Open a bill's pay cards and scan a friend's QR code with GPay, PhonePe and Paytm. Check the payee name, the amount and the note, then back out without paying.
 2. Tap Pay with UPI on the phone and see which UPI app opens and whether it keeps the amount.
 3. Send a WhatsApp message from a card.
+4. Scan a real restaurant bill and time it from tapping the photo to seeing the lines (target: under 8 seconds on an iPhone 12; the first scan also downloads the reader).
+5. Turn on Airplane Mode and scan again.
 
-## Next: Phase 4
+## Next: Phase 5
 
-OCR: image prep, PaddleOCR worker, Tesseract fallback, model caching and progress UI.
+Parser and review screen: at least 15 real bill fixtures, the parser, the photo-linked review screen and the total check.
