@@ -38,7 +38,9 @@ const text = [
   centre('Thank you! Visit again'),
 ].join('\n');
 
-const html = (rotate) => `<!doctype html><html><body style="margin:0;background:#8a7f72;width:900px;height:1300px;display:grid;place-items:center">
+const html = (
+  rotate,
+) => `<!doctype html><html><body style="margin:0;background:#8a7f72;width:900px;height:1300px;display:grid;place-items:center">
 <pre style="margin:0;transform:rotate(${rotate}deg);background:#fbfaf6;padding:36px 30px;font:21px/1.5 'Courier New',monospace;color:#222;box-shadow:0 6px 30px #0006">${text}</pre>
 </body></html>`;
 
