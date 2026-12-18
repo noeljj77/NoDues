@@ -1,4 +1,5 @@
-import type { BBox, LineKind, Paise } from '../domain/types.ts';
+import type { LineKind, Paise } from '../domain/types.ts';
+import { unionBoxes } from '../lib/bbox.ts';
 import { hasDate, roleOf, type LineRole } from './keywords.ts';
 import { isQuantity, readNumber, type BillNumber } from './numbers.ts';
 import type { LineFlag, ParsedBill, ParsedLine, ReadLine } from './types.ts';
@@ -83,16 +84,6 @@ function amountOf(row: Row, paiseOnly: boolean): BillNumber | null {
   if (paiseOnly && !last.decimals) return null;
   if (!last.decimals && !last.grouped && Math.abs(last.paise) > 9_999_900) return null;
   return last;
-}
-
-function union(boxes: readonly (BBox | null)[]): BBox | null {
-  const present = boxes.filter((box): box is BBox => box !== null);
-  if (present.length === 0) return null;
-  const x = Math.min(...present.map((b) => b.x));
-  const y = Math.min(...present.map((b) => b.y));
-  const right = Math.max(...present.map((b) => b.x + b.w));
-  const bottom = Math.max(...present.map((b) => b.y + b.h));
-  return { x, y, w: right - x, h: bottom - y };
 }
 
 const minConfidence = (tokens: readonly Token[]) =>
@@ -256,7 +247,7 @@ function lineFrom(row: Row, kind: LineKind, amount: BillNumber): ParsedLine {
     unitPaise,
     amountPaise,
     confidence: Math.round(confidence * 100) / 100,
-    bbox: union(row.lines.map((line) => line.bbox)),
+    bbox: unionBoxes(row.lines.map((line) => line.bbox)),
     flags,
   };
 }

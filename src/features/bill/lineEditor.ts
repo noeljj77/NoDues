@@ -1,7 +1,9 @@
-import type { BBox, BillLine, LineKind, Paise } from '../../domain/types.ts';
+import type { BillLine, LineKind, Paise } from '../../domain/types.ts';
 import type { DraftLine } from '../../db/bills.ts';
+import { unionBoxes } from '../../lib/bbox.ts';
 import { newId } from '../../lib/ids.ts';
 import { formatInr, paiseToDecimal, parseRupees } from '../../lib/money.ts';
+import { UNSURE } from '../../parser/index.ts';
 
 export type ChargeKind = Exclude<LineKind, 'item'>;
 
@@ -142,12 +144,9 @@ export function fromBillLines(lines: readonly BillLine[]): EditorLine[] {
   });
 }
 
-/** Below this confidence a scanned line is marked for the payer to check. */
-export const CHECK_BELOW = 0.8;
-
 /** True for a scanned line the payer should look at against the photo. */
 export function needsCheck(line: EditorLine): boolean {
-  return line.origin?.source === 'ocr' && line.origin.confidence < CHECK_BELOW;
+  return line.origin?.source === 'ocr' && line.origin.confidence < UNSURE;
 }
 
 /** The line once the payer has looked at it or changed it: no longer marked to check. */
@@ -194,7 +193,7 @@ export function joinWithNext(lines: readonly EditorLine[], id: string): EditorLi
     negative: line.kind !== 'item' && total < 0,
     origin: line.origin && {
       ...line.origin,
-      bbox: unionBox(line.origin.bbox, next.origin?.bbox ?? null),
+      bbox: unionBoxes([line.origin.bbox, next.origin?.bbox ?? null]),
     },
   });
   return lines.filter((l) => l.id !== next.id).map((l) => (l.id === id ? joined : l));
@@ -215,17 +214,5 @@ export function splitLine(
   return {
     lines: [...lines.slice(0, at + 1), fresh, ...lines.slice(at + 1)],
     newId: fresh.id,
-  };
-}
-
-function unionBox(a: BBox | null, b: BBox | null): BBox | null {
-  if (!a || !b) return a ?? b;
-  const x = Math.min(a.x, b.x);
-  const y = Math.min(a.y, b.y);
-  return {
-    x,
-    y,
-    w: Math.max(a.x + a.w, b.x + b.w) - x,
-    h: Math.max(a.y + a.h, b.y + b.h) - y,
   };
 }

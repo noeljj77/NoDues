@@ -1,4 +1,5 @@
 import type { BBox } from '../../domain/types.ts';
+import { unionBoxes } from '../../lib/bbox.ts';
 
 export interface Size {
   width: number;
@@ -14,6 +15,8 @@ export interface View {
 
 export const MAX_SCALE = 5;
 
+const clampScale = (scale: number) => Math.min(Math.max(scale, 1), MAX_SCALE);
+
 /** The part of the photo to show: the selected line with a line or two round it, or the whole bill. */
 export function regionFor(boxes: readonly BBox[], selected: BBox | null): BBox | null {
   if (selected) {
@@ -24,17 +27,13 @@ export function regionFor(boxes: readonly BBox[], selected: BBox | null): BBox |
       h: selected.h * 4,
     };
   }
-  if (boxes.length === 0) return null;
-  const x = Math.min(...boxes.map((b) => b.x));
-  const y = Math.min(...boxes.map((b) => b.y));
-  const right = Math.max(...boxes.map((b) => b.x + b.w));
-  const bottom = Math.max(...boxes.map((b) => b.y + b.h));
-  return { x: x - 0.03, y: y - 0.02, w: right - x + 0.06, h: bottom - y + 0.04 };
+  const all = unionBoxes(boxes);
+  return all && { x: all.x - 0.03, y: all.y - 0.02, w: all.w + 0.06, h: all.h + 0.04 };
 }
 
 /** Keeps the photo covering the window: no gaps at the edges unless it is smaller than the window. */
 export function clampView(view: View, window: Size, canvas: Size): View {
-  const scale = Math.min(Math.max(view.scale, 1), MAX_SCALE);
+  const scale = clampScale(view.scale);
   const width = canvas.width * scale;
   const height = canvas.height * scale;
   const clamp = (value: number, room: number) =>
@@ -54,10 +53,7 @@ export function clampView(view: View, window: Size, canvas: Size): View {
 export function fitRegion(region: BBox, window: Size, canvas: Size, align: 'top' | 'centre'): View {
   const byWidth = window.width / (region.w * canvas.width);
   const byHeight = window.height / (region.h * canvas.height);
-  const scale = Math.min(
-    Math.max(align === 'top' ? byWidth : Math.min(byWidth, byHeight), 1),
-    MAX_SCALE,
-  );
+  const scale = clampScale(align === 'top' ? byWidth : Math.min(byWidth, byHeight));
   const x = window.width / 2 - (region.x + region.w / 2) * canvas.width * scale;
   const y =
     align === 'top'
@@ -68,7 +64,7 @@ export function fitRegion(region: BBox, window: Size, canvas: Size, align: 'top'
 
 /** Zooms by `factor` about a point in the window, keeping that point of the photo under it. */
 export function zoomAbout(view: View, factor: number, point: { x: number; y: number }): View {
-  const scale = Math.min(Math.max(view.scale * factor, 1), MAX_SCALE);
+  const scale = clampScale(view.scale * factor);
   const ratio = scale / view.scale;
   return {
     scale,

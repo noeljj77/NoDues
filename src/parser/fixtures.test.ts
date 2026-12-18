@@ -106,9 +106,8 @@ describe('parsing the test bills', () => {
       for (const result of [bill.ocr, bill.backup]) {
         if (!result) continue;
         const parsed = parseBill(result.lines);
-        const amounts = parsed.lines.map((line) => line.amountPaise);
-        const sum = amounts.reduce((a, b) => a + b, 0);
-        const check = checkTotal(amounts, parsed.printedTotalPaise);
+        const sum = parsed.lines.reduce((total, line) => total + line.amountPaise, 0);
+        const check = checkTotal(sum, parsed.printedTotalPaise);
         if (parsed.printedTotalPaise === null) expect(check.status).toBe('unknown');
         else if (sum === parsed.printedTotalPaise) expect(check.status).toBe('match');
         else expect(check).toMatchObject({ gapPaise: Math.abs(parsed.printedTotalPaise - sum) });

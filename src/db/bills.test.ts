@@ -5,7 +5,6 @@ import { splitBill } from '../split/splitBill.ts';
 import { NoDuesDB } from './schema.ts';
 import {
   addPersonToBill,
-  billPhoto,
   createScannedBill,
   adjustShares,
   billTitle,
@@ -151,7 +150,7 @@ describe('bills', () => {
     const bill = await db.bills.get(scanned);
     if (!bill) throw new Error('bill not saved');
     expect(bill.ocrEngine).toBe('paddle');
-    const photo = await billPhoto(db, bill);
+    const photo = bill.photoId ? await db.photos.get(bill.photoId) : undefined;
     expect(photo).toMatchObject({ billId: scanned, width: 1200, ocr: { angle: -4 } });
     expect(new TextDecoder().decode(photo?.bytes)).toBe('jpeg');
     await deleteBill(db, scanned);

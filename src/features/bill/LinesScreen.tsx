@@ -77,13 +77,16 @@ function printedTotalOf(state: EditorState): number | null | undefined {
 }
 
 async function persist(billId: string, billedAt: string, state: EditorState): Promise<void> {
-  await saveBillDetails(db, billId, {
-    restaurant: state.restaurant,
-    billedAt: fromDateInput(state.date, billedAt),
-    printedTotalPaise: printedTotalOf(state),
+  // One transaction, so the screen's live query wakes once per save.
+  await db.transaction('rw', [db.bills, db.billLines, db.assignments], async () => {
+    await saveBillDetails(db, billId, {
+      restaurant: state.restaurant,
+      billedAt: fromDateInput(state.date, billedAt),
+      printedTotalPaise: printedTotalOf(state),
+    });
+    // Half-typed prices aren't saved; the last valid lines stay until they're fixed.
+    if (checkLines(state.lines).ok) await saveLines(db, billId, toDraftLines(state.lines));
   });
-  // Half-typed prices aren't saved; the last valid lines stay until they're fixed.
-  if (checkLines(state.lines).ok) await saveLines(db, billId, toDraftLines(state.lines));
 }
 
 export function LinesScreen() {
@@ -112,10 +115,15 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
     };
   });
   // Why each scanned line was marked, from what was read, before any edits.
-  const [notes] = useState(
-    () => new Map(loaded.lines.flatMap((l) => (scanNote(l) ? [[l.id, scanNote(l)]] : []))),
-  );
-  const foundOnScan = useState(() => loaded.lines.filter((l) => l.source === 'ocr'))[0];
+  const [{ notes, foundOnScan }] = useState(() => ({
+    notes: new Map(
+      loaded.lines.flatMap((l) => {
+        const note = scanNote(l);
+        return note ? [[l.id, note] as const] : [];
+      }),
+    ),
+    foundOnScan: loaded.lines.filter((l) => l.source === 'ocr').length,
+  }));
 
   const [showErrors, setShowErrors] = useState(false);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -222,7 +230,7 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
       updateLine(line.id, patch);
     },
     onChecked: () => {
-      changeLines((lines) => lines.map((l) => (l.id === line.id ? markChecked(l) : l)));
+      updateLine(line.id, {});
     },
     onOptions: () => {
       setOptionsFor(line.id);
@@ -271,21 +279,23 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
               setViewing(true);
             }}
           />
-          <PhotoViewer
-            open={viewing}
-            onClose={() => {
-              setViewing(false);
-            }}
-            src={photoSrc}
-            frame={ocr}
-            boxes={boxes}
-            selected={selected}
-          />
+          {viewing && (
+            <PhotoViewer
+              open
+              onClose={() => {
+                setViewing(false);
+              }}
+              src={photoSrc}
+              frame={ocr}
+              boxes={boxes}
+              selected={selected}
+            />
+          )}
         </>
       )}
       {scanned && (
         <ScanSummary
-          found={foundOnScan.length}
+          found={foundOnScan}
           toCheck={toCheck}
           backupReader={loaded.bill.ocrEngine === 'tesseract'}
         />
@@ -429,7 +439,7 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
           setOptionsFor(null);
         }}
         onChecked={() => {
-          if (optionsLine) rowProps(optionsLine).onChecked();
+          if (optionsLine) updateLine(optionsLine.id, {});
         }}
         onSplit={() => {
           if (!optionsLine) return;
@@ -491,7 +501,7 @@ function TotalSummary({
   totalPaise: number;
 }) {
   const printed = printedTotalOf(state);
-  const result = checkTotal([totalPaise], printed ?? null);
+  const result = checkTotal(totalPaise, printed ?? null);
   const counts = (
     <span className="text-subhead text-label-2">
       {itemCount === 1 ? '1 item' : `${String(itemCount)} items`}

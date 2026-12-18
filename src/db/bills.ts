@@ -12,7 +12,6 @@ import {
   type BillStatus,
   type NoDuesDB,
   type PersonRecord,
-  type PhotoRecord,
 } from './schema.ts';
 
 /** A person on one bill, in the order they were added. */
@@ -143,11 +142,6 @@ export async function createScannedBill(
     });
   });
   return billId;
-}
-
-/** The bill's photo, if it was scanned. */
-export async function billPhoto(db: NoDuesDB, bill: BillRecord): Promise<PhotoRecord | null> {
-  return bill.photoId ? ((await db.photos.get(bill.photoId)) ?? null) : null;
 }
 
 export async function loadBill(db: NoDuesDB, billId: Id): Promise<LoadedBill | undefined> {
