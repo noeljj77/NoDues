@@ -201,3 +201,41 @@
     opacity: 0;
   }
 }
+
+/*
+ * While a bill is being read, a soft band of light passes down the photo. With reduced motion it
+ * stays still at the top as a plain tint.
+ */
+.scan-sweep {
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--color-accent) 28%, transparent) 45%,
+    color-mix(in srgb, var(--color-accent) 50%, transparent) 50%,
+    transparent
+  );
+  animation: scan-sweep 2.4s var(--ease-ios) infinite;
+}
+
+@keyframes scan-sweep {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(260%);
+  }
+}
+
+/* An indeterminate progress bar: a short segment sliding across. */
+.progress-slide {
+  animation: progress-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(350%);
+  }
+}

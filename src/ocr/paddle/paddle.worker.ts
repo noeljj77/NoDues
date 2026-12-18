@@ -41,7 +41,7 @@ async function loadPaddle(onProgress: (p: OcrProgress) => void): Promise<Models>
   let files: Uint8Array[];
   try {
     files = await loadModels(PADDLE_FILES, (done, total) => {
-      onProgress({ stage: 'downloading', done, total });
+      onProgress({ stage: 'downloading', done, total, unit: 'bytes' });
     });
   } catch (error) {
     throw new PaddleError('download', String(error));
@@ -123,7 +123,7 @@ async function read(
   const words: OcrWord[] = [];
   let labels: string[] | null = null;
   for (const [i, box] of boxes.entries()) {
-    progress({ stage: 'reading', done: i, total: boxes.length });
+    progress({ stage: 'reading', done: i, total: boxes.length, unit: 'lines' });
     const input = recInput(image, box);
     const results = await rec.run({
       [rec.inputNames[0] ?? 'x']: new ort.Tensor('float32', input.data, [

@@ -4,7 +4,8 @@ import { BillsScreen } from '../features/bills/BillsScreen.tsx';
 import { HistoryScreen } from '../features/history/HistoryScreen.tsx';
 import { FriendsScreen } from '../features/friends/FriendsScreen.tsx';
 import { SettingsScreen } from '../features/settings/SettingsScreen.tsx';
-import { NewBillScreen } from '../features/capture/NewBillScreen.tsx';
+import { ScanScreen } from '../features/capture/ScanScreen.tsx';
+import { ScanResultScreen } from '../features/bill/ScanResultScreen.tsx';
 import { NotFoundScreen } from '../features/NotFoundScreen.tsx';
 import { StartManualBill } from '../features/bill/StartManualBill.tsx';
 import { LinesScreen } from '../features/bill/LinesScreen.tsx';
@@ -35,8 +36,9 @@ const router = createBrowserRouter([
           { path: 'settings', element: <SettingsScreen /> },
         ],
       },
-      { path: 'new/scan', element: <NewBillScreen /> },
+      { path: 'new/scan', element: <ScanScreen /> },
       { path: 'new/manual', element: <StartManualBill /> },
+      { path: 'bills/:billId/scan', element: <ScanResultScreen /> },
       { path: 'bills/:billId/lines', element: <LinesScreen /> },
       { path: 'bills/:billId/people', element: <PeopleScreen /> },
       { path: 'bills/:billId/assign', element: <AssignScreen /> },

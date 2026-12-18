@@ -1,6 +1,7 @@
 import type { BillLine, Id, Paise } from '../domain/types.ts';
 import { formatDayMonth } from '../lib/dates.ts';
 import { newId } from '../lib/ids.ts';
+import type { OcrResult } from '../ocr/types.ts';
 import type { SplitInput } from '../split/types.ts';
 import {
   LOCAL_OWNER_ID,
@@ -10,6 +11,7 @@ import {
   type BillStatus,
   type NoDuesDB,
   type PersonRecord,
+  type PhotoRecord,
 } from './schema.ts';
 
 /** A person on one bill, in the order they were added. */
@@ -86,6 +88,27 @@ export async function createDraftBill(db: NoDuesDB, billedAt = new Date()): Prom
     await db.billPeople.add({ billId: id, personId: self.id, position: 0, paidAt: null });
   });
   return id;
+}
+
+/** Starts a draft bill from a scanned photo and what the reader found on it. */
+export async function createScannedBill(
+  db: NoDuesDB,
+  photo: { blob: Blob; width: number; height: number },
+  ocr: OcrResult,
+  billedAt = new Date(),
+): Promise<Id> {
+  const billId = await createDraftBill(db, billedAt);
+  const photoId = newId();
+  await db.transaction('rw', db.bills, db.photos, async () => {
+    await db.photos.add({ id: photoId, billId, ...photo, ocr, createdAt: nowIso() });
+    await db.bills.update(billId, { photoId, ocrEngine: ocr.engine, updatedAt: nowIso() });
+  });
+  return billId;
+}
+
+/** The bill's photo, if it was scanned. */
+export async function billPhoto(db: NoDuesDB, bill: BillRecord): Promise<PhotoRecord | null> {
+  return bill.photoId ? ((await db.photos.get(bill.photoId)) ?? null) : null;
 }
 
 export async function loadBill(db: NoDuesDB, billId: Id): Promise<LoadedBill | undefined> {
@@ -270,9 +293,9 @@ export async function deleteBill(db: NoDuesDB, billId: Id): Promise<void> {
   );
 }
 
-/** A draft nobody typed into: no lines and nobody but the payer. */
+/** A draft nobody typed into or scanned: no photo, no lines and nobody but the payer. */
 async function isEmptyDraft(db: NoDuesDB, bill: BillRecord): Promise<boolean> {
-  if (bill.status !== 'draft') return false;
+  if (bill.status !== 'draft' || bill.photoId !== null) return false;
   const [lines, people] = await Promise.all([
     db.billLines.where('billId').equals(bill.id).count(),
     db.billPeople.where('billId').equals(bill.id).count(),
@@ -329,7 +352,15 @@ export async function listOpenBills(db: NoDuesDB): Promise<BillSummary[]> {
     );
     // Drafts left empty aren't bills yet.
     return summaries
-      .filter((s) => !(s.bill.status === 'draft' && s.lineCount === 0 && s.peopleCount <= 1))
+      .filter(
+        (s) =>
+          !(
+            s.bill.status === 'draft' &&
+            s.bill.photoId === null &&
+            s.lineCount === 0 &&
+            s.peopleCount <= 1
+          ),
+      )
       .map(({ bill, totalPaise, peopleCount }) => ({ bill, totalPaise, peopleCount }));
   });
 }

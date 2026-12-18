@@ -1,5 +1,6 @@
 import { Dexie, type EntityTable, type Table } from 'dexie';
 import type { Assignment, BillLine, Id, Paise, Person } from '../domain/types.ts';
+import type { OcrResult } from '../ocr/types.ts';
 
 /** The owner id used before accounts exist. Rows get the real user id when sync arrives. */
 export const LOCAL_OWNER_ID: Id = 'local';
@@ -46,6 +47,8 @@ export interface PhotoRecord {
   blob: Blob;
   width: number;
   height: number;
+  /** What the reader found on it, kept so the review screen can point at each line. */
+  ocr?: OcrResult | null;
   createdAt: string;
 }
 

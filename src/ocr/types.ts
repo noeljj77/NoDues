@@ -45,8 +45,8 @@ export type OcrStage = 'preparing' | 'downloading' | 'finding' | 'reading';
 
 export interface OcrProgress {
   stage: OcrStage;
-  /** Bytes or lines done so far, when known. */
+  /** How far along, when known: `done` out of `total`, counted in `unit`. */
   done?: number;
-  /** Bytes or lines in all, when known. */
   total?: number;
+  unit?: 'bytes' | 'lines' | 'percent';
 }

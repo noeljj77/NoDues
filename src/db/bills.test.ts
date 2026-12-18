@@ -5,6 +5,8 @@ import { splitBill } from '../split/splitBill.ts';
 import { NoDuesDB } from './schema.ts';
 import {
   addPersonToBill,
+  billPhoto,
+  createScannedBill,
   adjustShares,
   billTitle,
   createDraftBill,
@@ -135,6 +137,23 @@ describe('bills', () => {
       [b, 13500, 1],
       [a, 4000, 1],
     ]);
+  });
+
+  it('keep a scanned bill even before anything is typed', async () => {
+    const scanned = await createScannedBill(
+      db,
+      { blob: new Blob(['jpeg']), width: 1200, height: 1600 },
+      { engine: 'paddle', lines: [], angle: -4, width: 1200, height: 1600, ms: 2100 },
+    );
+    expect((await listOpenBills(db)).map((s) => s.bill.id)).toEqual([scanned]);
+    expect(await purgeEmptyDrafts(db)).toBe(0);
+    const bill = await db.bills.get(scanned);
+    if (!bill) throw new Error('bill not saved');
+    expect(bill.ocrEngine).toBe('paddle');
+    const photo = await billPhoto(db, bill);
+    expect(photo).toMatchObject({ billId: scanned, width: 1200, ocr: { angle: -4 } });
+    await deleteBill(db, scanned);
+    expect(await db.photos.count()).toBe(0);
   });
 
   it('hide and clear drafts that were left empty', async () => {

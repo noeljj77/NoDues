@@ -19,9 +19,19 @@ function getWorker(onProgress: (p: OcrProgress) => void): Promise<TesseractWorke
     gzip: false,
     logger: (message) => {
       if (message.status.includes('loading')) {
-        onProgress({ stage: 'downloading', done: Math.round(message.progress * 100), total: 100 });
+        onProgress({
+          stage: 'downloading',
+          done: Math.round(message.progress * 100),
+          total: 100,
+          unit: 'percent',
+        });
       } else if (message.status === 'recognizing text') {
-        onProgress({ stage: 'reading', done: Math.round(message.progress * 100), total: 100 });
+        onProgress({
+          stage: 'reading',
+          done: Math.round(message.progress * 100),
+          total: 100,
+          unit: 'percent',
+        });
       }
     },
   }).then(async (w) => {
@@ -61,7 +71,7 @@ export async function readWithTesseract(
     .getContext('2d')
     ?.putImageData(new ImageData(toRgba(image), image.width, image.height), 0, 0);
 
-  onProgress({ stage: 'reading', done: 0, total: 100 });
+  onProgress({ stage: 'reading', done: 0, total: 100, unit: 'percent' });
   const { data } = await tesseract.recognize(canvas, {}, { blocks: true });
   const words: OcrWord[] = [];
   for (const block of data.blocks ?? []) {

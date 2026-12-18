@@ -28,7 +28,8 @@ function NewBillButtons() {
 /** Drafts reopen where there's work left; shared bills open on their pay cards. */
 function billLink({ bill, totalPaise }: BillSummary): string {
   if (bill.status === 'draft') {
-    return `/bills/${bill.id}/${totalPaise === 0 ? 'lines' : 'assign'}`;
+    if (totalPaise === 0) return `/bills/${bill.id}/${bill.photoId ? 'scan' : 'lines'}`;
+    return `/bills/${bill.id}/assign`;
   }
   return `/bills/${bill.id}`;
 }
