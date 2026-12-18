@@ -9,13 +9,15 @@ interface ScreenProps {
   back?: { to: string; label: string };
   /** A control on the trailing side of the nav bar. */
   action?: ReactNode;
+  /** A bar fixed to the bottom of the screen for the main action, used where there's no tab bar. */
+  footer?: ReactNode;
 }
 
 /**
  * An iOS screen with a large title that collapses into a compact,
  * translucent nav bar once it scrolls under the bar.
  */
-export function Screen({ title, children, back, action }: ScreenProps) {
+export function Screen({ title, children, back, action, footer }: ScreenProps) {
   const barRef = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [collapsed, setCollapsed] = useState(false);
@@ -41,7 +43,13 @@ export function Screen({ title, children, back, action }: ScreenProps) {
   }, []);
 
   return (
-    <div className="min-h-dvh pb-[calc(env(safe-area-inset-bottom)+4.5rem)]">
+    <div
+      className={`min-h-dvh ${
+        footer
+          ? 'pb-[calc(env(safe-area-inset-bottom)+10rem)]'
+          : 'pb-[calc(env(safe-area-inset-bottom)+4.5rem)]'
+      }`}
+    >
       <header
         ref={barRef}
         className={`pt-safe sticky top-0 z-20 border-b transition-[background-color,border-color] duration-200 ${
@@ -75,6 +83,11 @@ export function Screen({ title, children, back, action }: ScreenProps) {
         </h1>
         {children}
       </main>
+      {footer && (
+        <footer className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-separator bg-bar backdrop-blur-xl">
+          <div className="px-safe mx-auto max-w-xl py-3">{footer}</div>
+        </footer>
+      )}
     </div>
   );
 }

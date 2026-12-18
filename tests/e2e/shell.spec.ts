@@ -49,7 +49,7 @@ test.describe('app shell on iPhone', () => {
   test('a new bill screen has a back button to Bills', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('link', { name: 'Type a bill' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Type a bill' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Items' })).toBeVisible();
     await page.getByRole('link', { name: 'Bills' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Bills' })).toBeVisible();
   });

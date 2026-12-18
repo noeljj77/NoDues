@@ -6,6 +6,8 @@ import { FriendsScreen } from '../features/friends/FriendsScreen.tsx';
 import { SettingsScreen } from '../features/settings/SettingsScreen.tsx';
 import { NewBillScreen } from '../features/capture/NewBillScreen.tsx';
 import { NotFoundScreen } from '../features/NotFoundScreen.tsx';
+import { StartManualBill } from '../features/bill/StartManualBill.tsx';
+import { LinesScreen } from '../features/bill/LinesScreen.tsx';
 
 /** Every screen opens at the top; going back restores where you were. */
 function Root() {
@@ -30,8 +32,9 @@ const router = createBrowserRouter([
           { path: 'settings', element: <SettingsScreen /> },
         ],
       },
-      { path: 'new/scan', element: <NewBillScreen mode="scan" /> },
-      { path: 'new/manual', element: <NewBillScreen mode="manual" /> },
+      { path: 'new/scan', element: <NewBillScreen /> },
+      { path: 'new/manual', element: <StartManualBill /> },
+      { path: 'bills/:billId/lines', element: <LinesScreen /> },
       { path: '*', element: <NotFoundScreen /> },
     ],
   },

@@ -1,22 +1,24 @@
+import { Link } from 'react-router';
 import { Camera, Keyboard } from 'lucide-react';
 import { Screen } from '../../ui/Screen.tsx';
 import { EmptyState } from '../../ui/EmptyState.tsx';
+import { buttonClass } from '../../ui/button.ts';
 
-interface NewBillScreenProps {
-  mode: 'scan' | 'manual';
-}
-
-export function NewBillScreen({ mode }: NewBillScreenProps) {
-  const scan = mode === 'scan';
+export function NewBillScreen() {
   return (
-    <Screen title={scan ? 'Scan a bill' : 'Type a bill'} back={{ to: '/', label: 'Bills' }}>
+    <Screen title="Scan a bill" back={{ to: '/', label: 'Bills' }}>
       <EmptyState
-        icon={scan ? Camera : Keyboard}
-        title={scan ? 'Scanning is on its way' : 'Typing a bill is on its way'}
+        icon={Camera}
+        title="Scanning is on its way"
+        actions={
+          <Link to="/new/manual" replace className={buttonClass('secondary')}>
+            <Keyboard aria-hidden size={20} />
+            Type a bill
+          </Link>
+        }
       >
-        {scan
-          ? 'Soon you’ll photograph the bill here and NoDues will read it on your phone.'
-          : 'Soon you’ll type each item here, then tap who had what.'}
+        Soon you’ll photograph the bill here and NoDues will read it on your phone. For now, type it
+        in.
       </EmptyState>
     </Screen>
   );
