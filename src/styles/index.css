@@ -19,6 +19,7 @@
   --ios-accent: #248a3d; /* accessible system green */
   --ios-accent-tint: rgb(52 199 89 / 0.14);
   --ios-on-accent: #ffffff;
+  --ios-accent-inverse: #30d158; /* on the inverted toast, which is black in light mode */
   --ios-warning: #c93400; /* accessible system orange */
   --ios-danger: #d70015; /* accessible system red */
   --ios-bar: rgb(249 249 249 / 0.92);
@@ -38,6 +39,7 @@
     --ios-accent: #30d158;
     --ios-accent-tint: rgb(48 209 88 / 0.18);
     --ios-on-accent: #000000;
+    --ios-accent-inverse: #1d7232; /* on the white toast, 5.6:1 */
     --ios-warning: #ff9f0a;
     --ios-danger: #ff453a;
     --ios-bar: rgb(22 22 23 / 0.9);
@@ -57,6 +59,7 @@
   --color-accent: var(--ios-accent);
   --color-accent-tint: var(--ios-accent-tint);
   --color-on-accent: var(--ios-on-accent);
+  --color-accent-inverse: var(--ios-accent-inverse);
   --color-warning: var(--ios-warning);
   --color-danger: var(--ios-danger);
   --color-bar: var(--ios-bar);
@@ -199,6 +202,18 @@
 @keyframes backdrop-in {
   from {
     opacity: 0;
+  }
+}
+
+/* A toast rises into place; reduced motion turns this off above. */
+.toast {
+  animation: toast-up 0.28s var(--ease-ios);
+}
+
+@keyframes toast-up {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
   }
 }
 

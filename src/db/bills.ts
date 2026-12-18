@@ -2,6 +2,7 @@ import type { BillLine, Id, Paise } from '../domain/types.ts';
 import { formatDayMonth } from '../lib/dates.ts';
 import { newId } from '../lib/ids.ts';
 import type { OcrResult } from '../ocr/types.ts';
+import type { ParsedBill } from '../parser/types.ts';
 import type { SplitInput } from '../split/types.ts';
 import {
   LOCAL_OWNER_ID,
@@ -90,17 +91,21 @@ export async function createDraftBill(db: NoDuesDB, billedAt = new Date()): Prom
   return id;
 }
 
-/** Starts a draft bill from a scanned photo and what the reader found on it. */
+/**
+ * Starts a draft bill from a scanned photo, what the reader found on it, and the lines,
+ * restaurant and printed total the parser made of that.
+ */
 export async function createScannedBill(
   db: NoDuesDB,
   photo: { blob: Blob; width: number; height: number },
   ocr: OcrResult,
+  parsed: ParsedBill,
   billedAt = new Date(),
 ): Promise<Id> {
   const bytes = await photo.blob.arrayBuffer();
   const billId = await createDraftBill(db, billedAt);
   const photoId = newId();
-  await db.transaction('rw', db.bills, db.photos, async () => {
+  await db.transaction('rw', db.bills, db.photos, db.billLines, async () => {
     await db.photos.add({
       id: photoId,
       billId,
@@ -111,7 +116,31 @@ export async function createScannedBill(
       ocr,
       createdAt: nowIso(),
     });
-    await db.bills.update(billId, { photoId, ocrEngine: ocr.engine, updatedAt: nowIso() });
+    await db.billLines.bulkAdd(
+      parsed.lines.map(
+        ({ kind, name, qty, unitPaise, amountPaise, confidence, bbox }, position) => ({
+          id: newId(),
+          billId,
+          position,
+          kind,
+          name,
+          qty,
+          unitPaise,
+          amountPaise,
+          confidence,
+          bbox,
+          source: 'ocr' as const,
+        }),
+      ),
+    );
+    await db.bills.update(billId, {
+      photoId,
+      ocrEngine: ocr.engine,
+      restaurant: parsed.restaurant,
+      title: parsed.restaurant ?? '',
+      printedTotalPaise: parsed.printedTotalPaise,
+      updatedAt: nowIso(),
+    });
   });
   return billId;
 }
@@ -151,13 +180,16 @@ async function touch(db: NoDuesDB, billId: Id): Promise<void> {
 export async function saveBillDetails(
   db: NoDuesDB,
   billId: Id,
-  details: { restaurant: string | null; billedAt: string },
+  details: { restaurant: string | null; billedAt: string; printedTotalPaise?: Paise | null },
 ): Promise<void> {
   const restaurant = details.restaurant?.trim() || null;
   await db.bills.update(billId, {
     restaurant,
     title: restaurant ?? '',
     billedAt: details.billedAt,
+    ...(details.printedTotalPaise !== undefined && {
+      printedTotalPaise: details.printedTotalPaise,
+    }),
     updatedAt: nowIso(),
   });
 }

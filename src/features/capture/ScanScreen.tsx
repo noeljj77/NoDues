@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { db } from '../../db/index.ts';
 import { createScannedBill } from '../../db/bills.ts';
+import { parseBill } from '../../parser/index.ts';
 import {
   OcrError,
   readBillPhoto,
@@ -203,8 +204,9 @@ export function ScanScreen() {
         db,
         { blob: file, width: ocr.width, height: ocr.height },
         ocr,
+        parseBill(ocr.lines),
       );
-      await navigate(`/bills/${billId}/scan`, { replace: true });
+      await navigate(`/bills/${billId}/lines`, { replace: true });
     } catch (error) {
       if (controller.signal.aborted) return;
       if (!(error instanceof OcrError))

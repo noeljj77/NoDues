@@ -139,11 +139,12 @@ describe('bills', () => {
     ]);
   });
 
-  it('keep a scanned bill even before anything is typed', async () => {
+  it('keep a scanned bill even when nothing was found on it', async () => {
     const scanned = await createScannedBill(
       db,
       { blob: new Blob(['jpeg']), width: 1200, height: 1600 },
       { engine: 'paddle', lines: [], angle: -4, width: 1200, height: 1600, ms: 2100 },
+      { restaurant: null, lines: [], printedSubtotalPaise: null, printedTotalPaise: null },
     );
     expect((await listOpenBills(db)).map((s) => s.bill.id)).toEqual([scanned]);
     expect(await purgeEmptyDrafts(db)).toBe(0);
@@ -155,6 +156,55 @@ describe('bills', () => {
     expect(new TextDecoder().decode(photo?.bytes)).toBe('jpeg');
     await deleteBill(db, scanned);
     expect(await db.photos.count()).toBe(0);
+  });
+
+  it('save what was read off a scanned bill as its lines', async () => {
+    const box = { x: 0.1, y: 0.3, w: 0.8, h: 0.02 };
+    const scanned = await createScannedBill(
+      db,
+      { blob: new Blob(['jpeg']), width: 1200, height: 1600 },
+      { engine: 'paddle', lines: [], angle: 0, width: 1200, height: 1600, ms: 2100 },
+      {
+        restaurant: 'Hotel Annapurna',
+        printedSubtotalPaise: 44000,
+        printedTotalPaise: 46200,
+        lines: [
+          {
+            kind: 'item',
+            name: 'Paneer Tikka',
+            qty: 2,
+            unitPaise: 22000,
+            amountPaise: 44000,
+            confidence: 0.98,
+            bbox: box,
+            flags: [],
+          },
+          {
+            kind: 'tax',
+            name: 'GST 5%',
+            qty: 1,
+            unitPaise: null,
+            amountPaise: 2200,
+            confidence: 0.6,
+            bbox: null,
+            flags: ['number'],
+          },
+        ],
+      },
+    );
+    const loaded = await loadBill(db, scanned);
+    expect(loaded?.bill).toMatchObject({
+      restaurant: 'Hotel Annapurna',
+      title: 'Hotel Annapurna',
+      printedTotalPaise: 46200,
+    });
+    expect(
+      loaded?.lines.map((l) => [l.position, l.kind, l.name, l.amountPaise, l.confidence, l.source]),
+    ).toEqual([
+      [0, 'item', 'Paneer Tikka', 44000, 0.98, 'ocr'],
+      [1, 'tax', 'GST 5%', 2200, 0.6, 'ocr'],
+    ]);
+    expect(loaded?.lines[0]?.bbox).toEqual(box);
   });
 
   it('hide and clear drafts that were left empty', async () => {

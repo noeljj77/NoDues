@@ -1,12 +1,29 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { ArrowRight, Plus, X } from 'lucide-react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import {
+  ArrowRight,
+  CircleCheck,
+  Ellipsis,
+  Merge,
+  Plus,
+  Split,
+  Trash2,
+  TriangleAlert,
+} from 'lucide-react';
 import { db } from '../../db/index.ts';
 import { saveBillDetails, saveLines, type LoadedBill } from '../../db/bills.ts';
-import { formatInr } from '../../lib/money.ts';
+import { formatInr, paiseToDecimal, parseRupees } from '../../lib/money.ts';
+import { usePhotoUrl } from '../../lib/usePhotoUrl.ts';
+import { checkTotal } from '../../parser/total.ts';
 import { Screen } from '../../ui/Screen.tsx';
+import { Sheet } from '../../ui/Sheet.tsx';
 import { Stepper } from '../../ui/Stepper.tsx';
+import { Toast } from '../../ui/Toast.tsx';
 import { buttonClass } from '../../ui/button.ts';
+import type { PhotoBox } from '../capture/BillPhoto.tsx';
+import { PhotoStrip } from './PhotoStrip.tsx';
+import { PhotoViewer } from './PhotoViewer.tsx';
 import { WithBill } from './useBill.tsx';
 import {
   blankCharge,
@@ -14,9 +31,15 @@ import {
   chargeLabels,
   checkLines,
   fromBillLines,
+  joinWithNext,
   lineAmount,
   lineProblems,
+  markChecked,
   MAX_QTY,
+  needsCheck,
+  nextInGroup,
+  scanNote,
+  splitLine,
   toDraftLines,
   type ChargeKind,
   type EditorLine,
@@ -43,12 +66,21 @@ interface EditorState {
   lines: EditorLine[];
   restaurant: string;
   date: string;
+  /** The grand total printed on the bill, as typed, in rupees. Empty if not known. */
+  printedTotal: string;
+}
+
+/** The printed total as paise: null when left empty, undefined while what's typed isn't valid. */
+function printedTotalOf(state: EditorState): number | null | undefined {
+  if (state.printedTotal.trim() === '') return null;
+  return parseRupees(state.printedTotal) ?? undefined;
 }
 
 async function persist(billId: string, billedAt: string, state: EditorState): Promise<void> {
   await saveBillDetails(db, billId, {
     restaurant: state.restaurant,
     billedAt: fromDateInput(state.date, billedAt),
+    printedTotalPaise: printedTotalOf(state),
   });
   // Half-typed prices aren't saved; the last valid lines stay until they're fixed.
   if (checkLines(state.lines).ok) await saveLines(db, billId, toDraftLines(state.lines));
@@ -58,21 +90,44 @@ export function LinesScreen() {
   return <WithBill>{(loaded) => <LinesEditor key={loaded.bill.id} loaded={loaded} />}</WithBill>;
 }
 
+/** A deleted line kept for a few seconds so it can be put back. */
+interface Deleted {
+  line: EditorLine;
+  index: number;
+}
+
 function LinesEditor({ loaded }: { loaded: LoadedBill }) {
   const navigate = useNavigate();
-  const { id: billId, billedAt } = loaded.bill;
+  const { id: billId, billedAt, photoId } = loaded.bill;
+  const scanned = photoId !== null;
 
   const [state, setState] = useState<EditorState>(() => {
     const rows = fromBillLines(loaded.lines);
+    const total = loaded.bill.printedTotalPaise;
     return {
       lines: rows.some((r) => r.kind === 'item') ? rows : [blankItem(), ...rows],
       restaurant: loaded.bill.restaurant ?? '',
       date: toDateInput(billedAt),
+      printedTotal: total === null ? '' : paiseToDecimal(total),
     };
   });
+  // Why each scanned line was marked, from what was read, before any edits.
+  const [notes] = useState(
+    () => new Map(loaded.lines.flatMap((l) => (scanNote(l) ? [[l.id, scanNote(l)]] : []))),
+  );
+  const foundOnScan = useState(() => loaded.lines.filter((l) => l.source === 'ocr'))[0];
+
   const [showErrors, setShowErrors] = useState(false);
   const [focusId, setFocusId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [optionsFor, setOptionsFor] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState<Deleted | null>(null);
+  const [viewing, setViewing] = useState(false);
   const check = checkLines(state.lines);
+
+  const photo = useLiveQuery(() => (photoId ? db.photos.get(photoId) : undefined), [photoId]);
+  const photoSrc = usePhotoUrl(photo);
+  const ocr = photo?.ocr ?? null;
 
   // Save a moment after typing stops, and straight away when leaving the screen.
   const pending = useRef<EditorState | null>(null);
@@ -102,16 +157,34 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
     });
   }
 
-  const updateLine = (id: string, patch: Partial<EditorLine>) => {
-    change((s) => ({ ...s, lines: s.lines.map((l) => (l.id === id ? { ...l, ...patch } : l)) }));
+  const changeLines = (update: (lines: EditorLine[]) => EditorLine[]) => {
+    change((s) => ({ ...s, lines: update(s.lines) }));
   };
-  const removeLine = (id: string) => {
-    change((s) => ({ ...s, lines: s.lines.filter((l) => l.id !== id) }));
+  // Changing a scanned line counts as checking it.
+  const updateLine = (id: string, patch: Partial<EditorLine>) => {
+    changeLines((lines) => lines.map((l) => (l.id === id ? markChecked({ ...l, ...patch }) : l)));
   };
   const addLine = (line: EditorLine) => {
-    change((s) => ({ ...s, lines: [...s.lines, line] }));
+    changeLines((lines) => [...lines, line]);
     setFocusId(line.id);
   };
+  const deleteLine = (id: string) => {
+    const index = state.lines.findIndex((l) => l.id === id);
+    const line = state.lines[index];
+    if (!line) return;
+    changeLines((lines) => lines.filter((l) => l.id !== id));
+    setDeleted({ line, index });
+    if (selected === id) setSelected(null);
+  };
+  const undoDelete = () => {
+    if (!deleted) return;
+    const { line, index } = deleted;
+    changeLines((lines) => [...lines.slice(0, index), line, ...lines.slice(index)]);
+    setDeleted(null);
+  };
+  const dismissToast = useCallback(() => {
+    setDeleted(null);
+  }, []);
 
   async function next() {
     if (!check.ok) {
@@ -125,28 +198,52 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
 
   const items = state.lines.filter((l) => l.kind === 'item');
   const charges = state.lines.filter((l) => l.kind !== 'item');
+  const toCheck = state.lines.filter(needsCheck).length;
   const focusRef = (id: string) => (el: HTMLInputElement | null) => {
     if (el && focusId === id) {
       el.focus();
       setFocusId(null);
     }
   };
+  const boxes: PhotoBox[] = state.lines.flatMap((l) =>
+    l.origin?.bbox ? [{ id: l.id, bbox: l.origin.bbox, doubtful: needsCheck(l) }] : [],
+  );
+  const optionsLine = state.lines.find((l) => l.id === optionsFor);
+
+  const rowProps = (line: EditorLine) => ({
+    line,
+    showErrors,
+    note: needsCheck(line) ? (notes.get(line.id) ?? 'Check this line against the photo.') : null,
+    selected: selected === line.id,
+    onSelect: () => {
+      setSelected(line.id);
+    },
+    onChange: (patch: Partial<EditorLine>) => {
+      updateLine(line.id, patch);
+    },
+    onChecked: () => {
+      changeLines((lines) => lines.map((l) => (l.id === line.id ? markChecked(l) : l)));
+    },
+    onOptions: () => {
+      setOptionsFor(line.id);
+    },
+  });
 
   return (
     <Screen
-      title="Items"
+      title={scanned ? 'Check the bill' : 'Items'}
       back={{ to: '/', label: 'Bills' }}
       footer={
         <>
-          <div className="mb-2 flex items-baseline justify-between gap-4">
-            <span className="text-subhead text-label-2">
-              {check.itemCount === 1 ? '1 item' : `${String(check.itemCount)} items`}
-              {charges.length > 0 && ', with charges'}
-            </span>
-            <span className="money text-title-3 font-semibold" aria-label="Bill total">
-              {formatInr(check.totalPaise)}
-            </span>
-          </div>
+          {deleted && (
+            <Toast
+              message={`Deleted ${deleted.line.name.trim() ? `“${deleted.line.name.trim()}”` : 'the line'}`}
+              actionLabel="Undo"
+              onAction={undoDelete}
+              onDismiss={dismissToast}
+            />
+          )}
+          <TotalSummary state={state} itemCount={check.itemCount} totalPaise={check.totalPaise} />
           {showErrors && check.message && (
             <p role="alert" className="mb-2 text-footnote text-danger">
               {check.message}
@@ -163,10 +260,41 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
         </>
       }
     >
+      {scanned && photoSrc && ocr && (
+        <>
+          <PhotoStrip
+            src={photoSrc}
+            frame={ocr}
+            boxes={boxes}
+            selected={selected}
+            onOpen={() => {
+              setViewing(true);
+            }}
+          />
+          <PhotoViewer
+            open={viewing}
+            onClose={() => {
+              setViewing(false);
+            }}
+            src={photoSrc}
+            frame={ocr}
+            boxes={boxes}
+            selected={selected}
+          />
+        </>
+      )}
+      {scanned && (
+        <ScanSummary
+          found={foundOnScan.length}
+          toCheck={toCheck}
+          backupReader={loaded.bill.ocrEngine === 'tesseract'}
+        />
+      )}
+
       <section className="mt-2">
         <ul className="divide-y divide-separator overflow-hidden rounded-card bg-surface">
           <li className="flex min-h-11 items-center gap-3 px-4">
-            <label htmlFor="restaurant" className="w-24 shrink-0 text-body">
+            <label htmlFor="restaurant" className="w-28 shrink-0 text-body">
               Restaurant
             </label>
             <input
@@ -184,7 +312,7 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
             />
           </li>
           <li className="flex min-h-11 items-center gap-3 px-4">
-            <label htmlFor="billed-on" className="w-24 shrink-0 text-body">
+            <label htmlFor="billed-on" className="w-28 shrink-0 text-body">
               Date
             </label>
             <input
@@ -199,7 +327,32 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
               className="min-h-11 min-w-0 flex-1 bg-transparent text-right text-body text-accent"
             />
           </li>
+          <li className="flex min-h-11 items-center gap-3 px-4">
+            <label htmlFor="printed-total" className="w-28 shrink-0 text-body">
+              Printed total
+            </label>
+            <span aria-hidden className="ml-auto text-label-2">
+              ₹
+            </span>
+            <input
+              id="printed-total"
+              value={state.printedTotal}
+              onChange={(e) => {
+                const printedTotal = e.target.value;
+                change((s) => ({ ...s, printedTotal }));
+              }}
+              aria-invalid={printedTotalOf(state) === undefined}
+              aria-describedby="printed-total-help"
+              inputMode="decimal"
+              placeholder="Optional"
+              autoComplete="off"
+              className="money min-h-11 w-28 min-w-0 bg-transparent text-right text-body placeholder:text-label-3 focus-visible:outline-none aria-invalid:text-danger"
+            />
+          </li>
         </ul>
+        <p id="printed-total-help" className="px-4 pt-1.5 text-footnote text-label-2">
+          The grand total at the bottom of the bill, to check the lines against.
+        </p>
       </section>
 
       <section className="mt-6" aria-labelledby="items-heading">
@@ -210,20 +363,9 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
           {items.map((line, index) => (
             <ItemRow
               key={line.id}
-              line={line}
+              {...rowProps(line)}
               number={index + 1}
-              showErrors={showErrors}
               nameRef={focusRef(line.id)}
-              onChange={(patch) => {
-                updateLine(line.id, patch);
-              }}
-              onRemove={
-                items.length > 1
-                  ? () => {
-                      removeLine(line.id);
-                    }
-                  : undefined
-              }
             />
           ))}
           <li>
@@ -251,18 +393,7 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
         {charges.length > 0 && (
           <ul className="mb-3 divide-y divide-separator overflow-hidden rounded-card bg-surface">
             {charges.map((line) => (
-              <ChargeRow
-                key={line.id}
-                line={line}
-                showErrors={showErrors}
-                priceRef={focusRef(line.id)}
-                onChange={(patch) => {
-                  updateLine(line.id, patch);
-                }}
-                onRemove={() => {
-                  removeLine(line.id);
-                }}
-              />
+              <ChargeRow key={line.id} {...rowProps(line)} priceRef={focusRef(line.id)} />
             ))}
           </ul>
         )}
@@ -289,23 +420,198 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
           to what each person had.
         </p>
       </section>
+
+      <LineOptions
+        line={optionsLine ?? null}
+        canJoin={optionsLine ? nextInGroup(state.lines, optionsLine.id) !== undefined : false}
+        canDelete={optionsLine?.kind !== 'item' || items.length > 1}
+        onClose={() => {
+          setOptionsFor(null);
+        }}
+        onChecked={() => {
+          if (optionsLine) rowProps(optionsLine).onChecked();
+        }}
+        onSplit={() => {
+          if (!optionsLine) return;
+          const split = splitLine(state.lines, optionsLine.id);
+          changeLines(() => split.lines);
+          setFocusId(split.newId);
+        }}
+        onJoin={() => {
+          if (optionsLine) changeLines((lines) => joinWithNext(lines, optionsLine.id));
+        }}
+        onDelete={() => {
+          if (optionsLine) deleteLine(optionsLine.id);
+        }}
+      />
     </Screen>
+  );
+}
+
+function ScanSummary({
+  found,
+  toCheck,
+  backupReader,
+}: {
+  found: number;
+  toCheck: number;
+  backupReader: boolean;
+}) {
+  let text: ReactNode;
+  if (found === 0) {
+    text = 'NoDues couldn’t find the items on this bill. Type them in below, using the photo.';
+  } else if (toCheck > 0) {
+    text = (
+      <>
+        <span className="font-semibold text-warning">
+          {toCheck === 1 ? '1 line' : `${String(toCheck)} lines`} to check.
+        </span>{' '}
+        Compare {toCheck === 1 ? 'it' : 'them'} with the photo, then fix or confirm.
+      </>
+    );
+  } else {
+    text = 'Tap a line to see it on the photo. Fix anything that was misread.';
+  }
+  return (
+    <p className="mb-2 px-1 text-subhead text-label-2">
+      {text}
+      {backupReader && ' It was read with the backup reader, so look over every line.'}
+    </p>
+  );
+}
+
+/** The footer's sum: checked against the printed total when there is one. */
+function TotalSummary({
+  state,
+  itemCount,
+  totalPaise,
+}: {
+  state: EditorState;
+  itemCount: number;
+  totalPaise: number;
+}) {
+  const printed = printedTotalOf(state);
+  const result = checkTotal([totalPaise], printed ?? null);
+  const counts = (
+    <span className="text-subhead text-label-2">
+      {itemCount === 1 ? '1 item' : `${String(itemCount)} items`}
+    </span>
+  );
+  const amount = (
+    <span className="money text-title-3 font-semibold" aria-label="Bill total">
+      {formatInr(totalPaise)}
+    </span>
+  );
+
+  if (result.status === 'unknown') {
+    return (
+      <div className="mb-2 flex items-baseline justify-between gap-4">
+        {counts}
+        {amount}
+      </div>
+    );
+  }
+  if (result.status === 'match') {
+    return (
+      <div className="mb-2 flex items-center justify-between gap-4">
+        <span className="flex items-center gap-1.5 text-subhead font-medium text-accent">
+          <CircleCheck aria-hidden size={18} strokeWidth={2.25} />
+          Lines add up to the printed total
+        </span>
+        {amount}
+      </div>
+    );
+  }
+  return (
+    <div className="mb-2 flex items-center justify-between gap-4">
+      <span className="min-w-0">
+        <span className="flex items-center gap-1.5 text-subhead font-semibold text-warning">
+          <TriangleAlert aria-hidden size={18} strokeWidth={2.25} />
+          <span className="money">
+            {formatInr(result.gapPaise)} {result.status === 'short' ? 'short of' : 'over'} the
+            printed total
+          </span>
+        </span>
+        <span className="money block text-footnote text-label-2">
+          Bill says {formatInr(printed ?? 0)}
+        </span>
+      </span>
+      {amount}
+    </div>
   );
 }
 
 const inputClass =
   'min-h-11 min-w-0 bg-transparent text-body placeholder:text-label-3 focus-visible:outline-none aria-invalid:text-danger';
 
-interface ItemRowProps {
+/** Doubtful numbers get an amber underline. */
+const doubtfulNumber = 'border-b-2 border-warning';
+
+interface RowProps {
   line: EditorLine;
-  number: number;
   showErrors: boolean;
-  nameRef: (el: HTMLInputElement | null) => void;
+  /** Why the line is marked to check, or null. */
+  note: string | null;
+  selected: boolean;
+  onSelect: () => void;
   onChange: (patch: Partial<EditorLine>) => void;
-  onRemove?: () => void;
+  onChecked: () => void;
+  onOptions: () => void;
 }
 
-function ItemRow({ line, number, showErrors, nameRef, onChange, onRemove }: ItemRowProps) {
+function OptionsButton({ label, onOptions }: { label: string; onOptions: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOptions}
+      aria-label={`Options for ${label}`}
+      className="grid h-11 w-11 shrink-0 place-items-center text-label-2 transition-opacity active:opacity-50"
+    >
+      <Ellipsis aria-hidden size={20} />
+    </button>
+  );
+}
+
+function CheckNote({ id, note, onChecked }: { id: string; note: string; onChecked: () => void }) {
+  return (
+    <div className="flex items-start gap-2 pr-2 pb-1">
+      <TriangleAlert aria-hidden size={16} className="mt-0.5 shrink-0 text-warning" />
+      <p id={id} className="min-w-0 flex-1 py-0.5 text-footnote text-warning">
+        {note}
+      </p>
+      <button
+        type="button"
+        onClick={onChecked}
+        className="-my-2.5 min-h-11 shrink-0 px-2 text-footnote font-semibold text-accent active:opacity-60"
+      >
+        Looks right
+      </button>
+    </div>
+  );
+}
+
+function rowClass(selected: boolean) {
+  return `transition-colors duration-200 ${selected ? 'bg-accent-tint' : ''}`;
+}
+
+interface ItemRowProps extends RowProps {
+  number: number;
+  nameRef: (el: HTMLInputElement | null) => void;
+}
+
+function ItemRow({
+  line,
+  number,
+  showErrors,
+  note,
+  selected,
+  nameRef,
+  onSelect,
+  onChange,
+  onChecked,
+  onOptions,
+}: ItemRowProps) {
+  const noteId = useId();
   const problems = lineProblems(line);
   const label = line.name.trim() || `item ${String(number)}`;
   const priceTyped = line.price.trim() !== '';
@@ -313,7 +619,7 @@ function ItemRow({ line, number, showErrors, nameRef, onChange, onRemove }: Item
   const amount = lineAmount(line);
 
   return (
-    <li className="py-1 pl-4">
+    <li onFocus={onSelect} className={`py-1 pl-4 ${rowClass(selected)}`}>
       <div className="flex items-center gap-1">
         <input
           ref={nameRef}
@@ -329,16 +635,7 @@ function ItemRow({ line, number, showErrors, nameRef, onChange, onRemove }: Item
           enterKeyHint="next"
           className={`${inputClass} flex-1 font-medium aria-invalid:placeholder:text-danger`}
         />
-        {onRemove && (
-          <button
-            type="button"
-            onClick={onRemove}
-            aria-label={`Remove ${label}`}
-            className="grid h-11 w-11 shrink-0 place-items-center text-label-3 transition-opacity active:opacity-50"
-          >
-            <X aria-hidden size={18} />
-          </button>
-        )}
+        <OptionsButton label={label} onOptions={onOptions} />
       </div>
       <div className="flex items-center gap-3 pr-4 pb-1">
         <Stepper
@@ -359,11 +656,12 @@ function ItemRow({ line, number, showErrors, nameRef, onChange, onRemove }: Item
             }}
             aria-label={`Price of one ${label}, in rupees`}
             aria-invalid={badPrice}
+            aria-describedby={note ? noteId : undefined}
             inputMode="decimal"
             placeholder="0.00"
             autoComplete="off"
             enterKeyHint="done"
-            className={`${inputClass} money w-24 text-right text-label`}
+            className={`${inputClass} money w-24 text-right text-label ${note ? doubtfulNumber : ''}`}
           />
         </label>
       </div>
@@ -372,80 +670,171 @@ function ItemRow({ line, number, showErrors, nameRef, onChange, onRemove }: Item
           {String(line.qty)} for {formatInr(amount)}
         </p>
       )}
+      {note && <CheckNote id={noteId} note={note} onChecked={onChecked} />}
     </li>
   );
 }
 
-interface ChargeRowProps {
-  line: EditorLine;
-  showErrors: boolean;
+interface ChargeRowProps extends RowProps {
   priceRef: (el: HTMLInputElement | null) => void;
-  onChange: (patch: Partial<EditorLine>) => void;
-  onRemove: () => void;
 }
 
-function ChargeRow({ line, showErrors, priceRef, onChange, onRemove }: ChargeRowProps) {
+function ChargeRow({
+  line,
+  showErrors,
+  note,
+  selected,
+  priceRef,
+  onSelect,
+  onChange,
+  onChecked,
+  onOptions,
+}: ChargeRowProps) {
+  const noteId = useId();
   const problems = lineProblems(line);
   const badPrice = problems.includes('price') && (showErrors || line.price.trim() !== '');
-  const label = line.name.trim() || chargeLabels[line.kind as ChargeKind];
+  const kindLabel = chargeLabels[line.kind as ChargeKind];
+  const label = line.name.trim() || kindLabel;
 
   return (
-    <li className="flex items-center gap-2 pl-4">
-      <input
-        value={line.name}
-        onChange={(e) => {
-          onChange({ name: e.target.value });
-        }}
-        aria-label={`${chargeLabels[line.kind as ChargeKind]} name`}
-        aria-invalid={showErrors && problems.includes('name')}
-        placeholder={chargeLabels[line.kind as ChargeKind]}
-        autoComplete="off"
-        className={`${inputClass} flex-1`}
-      />
-      {line.kind === 'roundoff' ? (
-        <button
-          type="button"
-          onClick={() => {
-            onChange({ negative: !line.negative });
-          }}
-          aria-label={
-            line.negative ? 'Round-off subtracts. Make it add' : 'Round-off adds. Make it subtract'
-          }
-          className="grid h-11 w-9 shrink-0 place-items-center rounded-lg text-title-3 font-semibold text-accent active:bg-fill"
-        >
-          {line.negative ? '−' : '+'}
-        </button>
-      ) : (
-        line.negative && (
-          <span aria-hidden className="text-body text-label-2">
-            −
-          </span>
-        )
-      )}
-      <label className="flex items-center gap-1 text-label-2">
-        <span aria-hidden>₹</span>
+    <li onFocus={onSelect} className={`pl-4 ${rowClass(selected)}`}>
+      <div className="flex items-center gap-2">
         <input
-          ref={priceRef}
-          value={line.price}
+          value={line.name}
           onChange={(e) => {
-            onChange({ price: e.target.value });
+            onChange({ name: e.target.value });
           }}
-          aria-label={`${label} amount, in rupees${line.kind === 'discount' ? ', taken off the bill' : ''}`}
-          aria-invalid={badPrice}
-          inputMode="decimal"
-          placeholder="0.00"
+          aria-label={`${kindLabel} name`}
+          aria-invalid={showErrors && problems.includes('name')}
+          placeholder={kindLabel}
           autoComplete="off"
-          className={`${inputClass} money w-24 text-right`}
+          className={`${inputClass} flex-1`}
         />
-      </label>
-      <button
-        type="button"
-        onClick={onRemove}
-        aria-label={`Remove ${label}`}
-        className="grid h-11 w-11 shrink-0 place-items-center text-label-3 transition-opacity active:opacity-50"
-      >
-        <X aria-hidden size={18} />
-      </button>
+        {line.kind === 'roundoff' ? (
+          <button
+            type="button"
+            onClick={() => {
+              onChange({ negative: !line.negative });
+            }}
+            aria-label={
+              line.negative
+                ? 'Round-off subtracts. Make it add'
+                : 'Round-off adds. Make it subtract'
+            }
+            className="grid h-11 w-9 shrink-0 place-items-center rounded-lg text-title-3 font-semibold text-accent active:bg-fill"
+          >
+            {line.negative ? '−' : '+'}
+          </button>
+        ) : (
+          line.negative && (
+            <span aria-hidden className="text-body text-label-2">
+              −
+            </span>
+          )
+        )}
+        <label className="flex items-center gap-1 text-label-2">
+          <span aria-hidden>₹</span>
+          <input
+            ref={priceRef}
+            value={line.price}
+            onChange={(e) => {
+              onChange({ price: e.target.value });
+            }}
+            aria-label={`${label} amount, in rupees${line.kind === 'discount' ? ', taken off the bill' : ''}`}
+            aria-invalid={badPrice}
+            aria-describedby={note ? noteId : undefined}
+            inputMode="decimal"
+            placeholder="0.00"
+            autoComplete="off"
+            className={`${inputClass} money w-24 text-right text-label ${note ? doubtfulNumber : ''}`}
+          />
+        </label>
+        <OptionsButton label={label} onOptions={onOptions} />
+      </div>
+      {note && <CheckNote id={noteId} note={note} onChecked={onChecked} />}
     </li>
+  );
+}
+
+interface LineOptionsProps {
+  line: EditorLine | null;
+  canJoin: boolean;
+  canDelete: boolean;
+  onClose: () => void;
+  onChecked: () => void;
+  onSplit: () => void;
+  onJoin: () => void;
+  onDelete: () => void;
+}
+
+/** What can be done to one line: confirm it, split it, join it to the next, or delete it. */
+function LineOptions({
+  line,
+  canJoin,
+  canDelete,
+  onClose,
+  onChecked,
+  onSplit,
+  onJoin,
+  onDelete,
+}: LineOptionsProps) {
+  const amount = line ? lineAmount(line) : null;
+  const act = (action: () => void) => () => {
+    action();
+    onClose();
+  };
+  const option =
+    'flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left text-body active:bg-fill disabled:text-label-3 disabled:active:bg-transparent';
+
+  return (
+    <Sheet
+      open={line !== null}
+      onClose={onClose}
+      title={line?.name.trim() || (line?.kind === 'item' ? 'This item' : 'This charge')}
+      subtitle={amount !== null ? <span className="money">{formatInr(amount)}</span> : undefined}
+    >
+      <ul className="divide-y divide-separator overflow-hidden rounded-card bg-surface">
+        {line && needsCheck(line) && (
+          <li>
+            <button type="button" onClick={act(onChecked)} className={option}>
+              <CircleCheck aria-hidden size={20} className="text-accent" />
+              Mark as checked
+            </button>
+          </li>
+        )}
+        <li>
+          <button type="button" onClick={act(onSplit)} className={option}>
+            <Split aria-hidden size={20} className="text-accent" />
+            <span className="flex-1">
+              Split into two lines
+              <span className="block text-footnote text-label-2">
+                For two things read as one. Adds an empty line under it.
+              </span>
+            </span>
+          </button>
+        </li>
+        <li>
+          <button type="button" onClick={act(onJoin)} disabled={!canJoin} className={option}>
+            <Merge aria-hidden size={20} className={canJoin ? 'text-accent' : ''} />
+            <span className="flex-1">
+              Join with the next line
+              <span className="block text-footnote text-label-2">
+                For one thing read as two. Adds the amounts together.
+              </span>
+            </span>
+          </button>
+        </li>
+      </ul>
+      {canDelete && (
+        <ul className="mt-4 overflow-hidden rounded-card bg-surface">
+          <li>
+            <button type="button" onClick={act(onDelete)} className={`${option} text-danger`}>
+              <Trash2 aria-hidden size={20} />
+              Delete line
+            </button>
+          </li>
+        </ul>
+      )}
+    </Sheet>
   );
 }

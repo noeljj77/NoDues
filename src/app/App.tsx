@@ -15,9 +15,6 @@ import { AssignScreen } from '../features/bill/AssignScreen.tsx';
 const scanScreen = async () => ({
   Component: (await import('../features/capture/ScanScreen.tsx')).ScanScreen,
 });
-const scanResultScreen = async () => ({
-  Component: (await import('../features/bill/ScanResultScreen.tsx')).ScanResultScreen,
-});
 const resultsScreen = async () => ({
   Component: (await import('../features/bill/ResultsScreen.tsx')).ResultsScreen,
 });
@@ -47,7 +44,6 @@ const router = createBrowserRouter([
       },
       { path: 'new/scan', lazy: scanScreen },
       { path: 'new/manual', element: <StartManualBill /> },
-      { path: 'bills/:billId/scan', lazy: scanResultScreen },
       { path: 'bills/:billId/lines', element: <LinesScreen /> },
       { path: 'bills/:billId/people', element: <PeopleScreen /> },
       { path: 'bills/:billId/assign', element: <AssignScreen /> },

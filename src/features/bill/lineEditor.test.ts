@@ -5,7 +5,13 @@ import {
   blankItem,
   checkLines,
   fromBillLines,
+  joinWithNext,
   lineAmount,
+  markChecked,
+  needsCheck,
+  nextInGroup,
+  scanNote,
+  splitLine,
   toDraftLines,
   type EditorLine,
 } from './lineEditor.ts';
@@ -105,5 +111,73 @@ describe('saving and loading', () => {
       source: 'ocr',
       confidence: 0.8,
     });
+  });
+});
+
+const scanned = (line: EditorLine, confidence: number): EditorLine => ({
+  ...line,
+  origin: { confidence, bbox: { x: 0.1, y: 0.4, w: 0.8, h: 0.02 }, source: 'ocr' },
+});
+
+describe('checking scanned lines', () => {
+  it('marks doubtful scanned lines until they are checked', () => {
+    const doubtful = scanned(item('Dal', 1, '280'), 0.5);
+    expect(needsCheck(doubtful)).toBe(true);
+    expect(needsCheck(markChecked(doubtful))).toBe(false);
+    expect(needsCheck(scanned(item('Dal', 1, '280'), 0.95))).toBe(false);
+    expect(needsCheck(item('Dal', 1, '280'))).toBe(false);
+  });
+
+  it('explains a line whose quantity and price don’t make its amount', () => {
+    const line: BillLine = {
+      id: 'a',
+      billId: 'b',
+      position: 0,
+      kind: 'item',
+      name: 'Gulab Jamun',
+      qty: 24,
+      unitPaise: 9000,
+      amountPaise: 18000,
+      confidence: 0.4,
+      bbox: null,
+      source: 'ocr',
+    };
+    expect(scanNote(line)).toBe(
+      'The bill shows 24 × ₹90.00 for ₹180.00. Check the quantity and price.',
+    );
+    expect(scanNote({ ...line, qty: 2 })).toBeNull();
+    expect(scanNote({ ...line, source: 'manual' })).toBeNull();
+  });
+});
+
+describe('joining and splitting lines', () => {
+  it('joins an item with the next item, adding the amounts', () => {
+    const a = scanned(item('Paneer Butter', 1, '200'), 0.6);
+    const tax = { ...blankCharge('tax'), price: '10' };
+    const b = scanned({ ...item('Masala', 2, '40') }, 0.9);
+    const joined = joinWithNext([a, tax, b], a.id);
+    expect(joined.map((l) => [l.name, l.qty, l.price])).toEqual([
+      ['Paneer Butter Masala', 1, '280.00'],
+      ['GST', 1, '10'],
+    ]);
+    expect(joined[0]?.origin?.bbox).toMatchObject({ x: 0.1, y: 0.4, w: 0.8 });
+    expect(joined[0]?.origin?.bbox?.h).toBeCloseTo(0.02);
+    expect(needsCheck(joined[0] as EditorLine)).toBe(false);
+  });
+
+  it('leaves the last line of a list alone', () => {
+    const a = item('Tea', 1, '20');
+    expect(joinWithNext([a], a.id)).toEqual([a]);
+    expect(nextInGroup([a], a.id)).toBeUndefined();
+  });
+
+  it('splits off an empty line of the same kind straight after', () => {
+    const a = item('Tea Coffee', 1, '60');
+    const b = item('Bun', 1, '20');
+    const { lines, newId } = splitLine([a, b], a.id);
+    expect(lines.map((l) => l.name)).toEqual(['Tea Coffee', '', 'Bun']);
+    expect(lines[1]?.id).toBe(newId);
+    const tax = { ...blankCharge('tax'), price: '10' };
+    expect(splitLine([tax], tax.id).lines[1]?.kind).toBe('tax');
   });
 });
