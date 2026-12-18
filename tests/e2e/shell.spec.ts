@@ -63,7 +63,8 @@ test.describe('app shell on iPhone', () => {
 
   test('settings promise that money and bill photos stay private', async ({ page }) => {
     await page.goto('/settings');
-    await expect(page.getByText('never moves money')).toBeVisible();
-    await expect(page.getByText('never asks for your UPI PIN')).toBeVisible();
+    const privacy = page.getByText('Bill photos are read on this phone and never uploaded');
+    await expect(privacy).toContainText('never moves money');
+    await expect(privacy).toContainText('never asks for your UPI PIN');
   });
 });
