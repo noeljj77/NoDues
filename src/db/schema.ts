@@ -44,7 +44,13 @@ export interface AssignmentRecord extends Assignment {
 export interface PhotoRecord {
   id: Id;
   billId: Id;
-  blob: Blob;
+  /**
+   * The photo's bytes. Stored as raw bytes rather than a Blob: Safari can't store Blobs in
+   * IndexedDB in Private Browsing.
+   */
+  bytes: ArrayBuffer;
+  /** Its MIME type, such as image/jpeg. */
+  type: string;
   width: number;
   height: number;
   /** What the reader found on it, kept so the review screen can point at each line. */

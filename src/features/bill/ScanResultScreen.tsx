@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../../db/index.ts';
 import { billPhoto, billTitle, type LoadedBill } from '../../db/bills.ts';
-import { useObjectUrl } from '../../lib/useObjectUrl.ts';
+import { usePhotoUrl } from '../../lib/usePhotoUrl.ts';
 import { Screen } from '../../ui/Screen.tsx';
 import { buttonClass } from '../../ui/button.ts';
 import { BillPhoto, LOW_CONFIDENCE } from '../capture/BillPhoto.tsx';
@@ -11,7 +11,7 @@ import { WithBill } from './useBill.tsx';
 
 function ScanResult({ loaded }: { loaded: LoadedBill }) {
   const photo = useLiveQuery(() => billPhoto(db, loaded.bill), [loaded.bill]);
-  const src = useObjectUrl(photo?.blob);
+  const src = usePhotoUrl(photo);
   const [selected, setSelected] = useState<number | null>(null);
   const ocr = photo?.ocr;
   const doubtful = ocr?.lines.filter((l) => l.confidence < LOW_CONFIDENCE).length ?? 0;

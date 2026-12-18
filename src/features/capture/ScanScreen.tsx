@@ -207,6 +207,8 @@ export function ScanScreen() {
       await navigate(`/bills/${billId}/scan`, { replace: true });
     } catch (error) {
       if (controller.signal.aborted) return;
+      if (!(error instanceof OcrError))
+        console.error(`Reading the bill failed: ${String(error)}`, error);
       const ocrError =
         error instanceof OcrError
           ? error

@@ -175,6 +175,7 @@ scope.onmessage = (event) => {
   };
   queue = queue.then(() =>
     read(request, post).catch((error: unknown) => {
+      console.error('PaddleOCR failed:', error);
       post({
         id: request.id,
         type: 'error',

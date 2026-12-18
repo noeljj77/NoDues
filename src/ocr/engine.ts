@@ -169,6 +169,7 @@ export async function readBillPhoto(photo: Blob, { signal, onProgress }: ReadOpt
 
   const outcome = await readWithPaddle(decoded, progress, signal);
   if (outcome.ok) return outcome.result;
+  console.warn(`PaddleOCR couldn’t read this bill (${outcome.code}); using the backup reader.`);
   if (outcome.code === 'download') {
     throw new OcrError(
       'offline',
@@ -188,6 +189,7 @@ export async function readBillPhoto(photo: Blob, { signal, onProgress }: ReadOpt
     return result;
   } catch (error) {
     if (error instanceof OcrError) throw error;
+    console.error('The backup reader failed:', error);
     if (signal?.aborted) throw new OcrError('cancelled', 'Reading was cancelled.');
     throw new OcrError(
       navigator.onLine ? 'failed' : 'offline',

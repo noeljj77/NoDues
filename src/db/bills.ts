@@ -97,10 +97,20 @@ export async function createScannedBill(
   ocr: OcrResult,
   billedAt = new Date(),
 ): Promise<Id> {
+  const bytes = await photo.blob.arrayBuffer();
   const billId = await createDraftBill(db, billedAt);
   const photoId = newId();
   await db.transaction('rw', db.bills, db.photos, async () => {
-    await db.photos.add({ id: photoId, billId, ...photo, ocr, createdAt: nowIso() });
+    await db.photos.add({
+      id: photoId,
+      billId,
+      bytes,
+      type: photo.blob.type || 'image/jpeg',
+      width: photo.width,
+      height: photo.height,
+      ocr,
+      createdAt: nowIso(),
+    });
     await db.bills.update(billId, { photoId, ocrEngine: ocr.engine, updatedAt: nowIso() });
   });
   return billId;

@@ -152,6 +152,7 @@ describe('bills', () => {
     expect(bill.ocrEngine).toBe('paddle');
     const photo = await billPhoto(db, bill);
     expect(photo).toMatchObject({ billId: scanned, width: 1200, ocr: { angle: -4 } });
+    expect(new TextDecoder().decode(photo?.bytes)).toBe('jpeg');
     await deleteBill(db, scanned);
     expect(await db.photos.count()).toBe(0);
   });
