@@ -6,8 +6,8 @@ _Last updated: 18 December 2026_
 | ---------------------------- | ----------------------------------------- |
 | 1. Scaffold                  | Done, waiting for checks on a real iPhone |
 | 2. Split engine and UPI      | Done                                      |
-| 3. Manual bill flow          | Next                                      |
-| 4. OCR                       | Not started                               |
+| 3. Manual bill flow          | Done, waiting for real-phone UPI checks   |
+| 4. OCR                       | Next                                      |
 | 5. Parser and review screen  | Not started                               |
 | 6. Polish                    | Not started                               |
 | 7. Accounts and sync (later) | Not started                               |
@@ -32,6 +32,24 @@ Acceptance:
 - [ ] Installs to the iPhone Home Screen and opens full screen. Covered by tests for the manifest, icons and meta tags; needs a check on a real iPhone over HTTPS (see the checklist in PWA_SETUP.md).
 - [x] CI runs typecheck, lint and tests on every push.
 - [x] git log shows only noeljj77, and no private tooling files are in the repo.
+
+## Phase 3: Manual bill flow
+
+Built:
+
+- **Items** (`/bills/:id/lines`): restaurant, date, items with a quantity stepper and price, and tax, service charge, discount, round-off and other charges. Saves as you type; half-typed prices are flagged in red and never saved over good ones.
+- **Who's splitting** (`/bills/:id/people`): you (the payer) plus friends, with recent friends one tap away. Coloured avatars always carry initials.
+- **Who had what** (`/bills/:id/assign`): pick a person (or Everyone) in the bar at the bottom, then tap items. Touch and hold an item, or use its shares button, to split by units in a bottom sheet. Results stay blocked until every item is assigned.
+- **Pay cards** (`/bills/:id`): one card per person, highest amount first, with their items, share of tax and charges, a UPI QR code, Pay with UPI link, WhatsApp message and Copy UPI ID button. Your own card says "Your share" and has no QR. The first time, it asks for your name and UPI ID.
+- **Bills tab** lists bills waiting to be paid; **Settings** edits your name and UPI ID.
+- Storage functions in `src/db/bills.ts`, with tests, and exact rupee input parsing (`parseRupees`).
+
+Checks: typecheck, lint and formatting clean; 165 unit tests and 15 iPhone WebKit tests passing. The browser journey types a 6-item bill for 4 people, checks every card's amount, decodes the QR code on the page and checks it matches the Pay with UPI link, and checks the WhatsApp message.
+
+Acceptance:
+
+- [x] A typed 6-item bill for 4 people produces correct cards.
+- [ ] The QR scans in GPay and PhonePe and pre-fills the right amount. The QR is proven to decode to the exact link in tests; scanning it with real UPI apps needs a real phone (see below).
 
 ## Phase 2: Split engine and UPI
 
@@ -62,6 +80,10 @@ Acceptance:
 - **Bills whose total is below zero are rejected** (a discount bigger than everything else). If nobody has a priced item, charges are split equally.
 - **UPI text fields are plain ASCII**: accents are dropped (Café → Cafe) and other characters removed, because some UPI apps reject them. The `@` in the UPI ID is left unencoded for apps that don't decode `%40`.
 - **QR codes use error correction level M** and are always dark on white, even in dark mode.
+- **Your name and UPI ID are asked for on the pay cards** the first time, as well as in Settings, so the first bill doesn't need a detour.
+- **Friends are matched by name** across bills (ignoring case), so a saved friend is reused when you type their name again.
+- **Empty drafts are cleared** when you return to the Bills tab.
+- **Paid tracking, History, undo and deleting bills** are Phase 6, as planned; bills stay on the Bills tab until then.
 - **Status bar style `default`** with light and dark `theme-color`; needs confirming on a real iPhone.
 
 ## Known issues
@@ -69,6 +91,12 @@ Acceptance:
 - `npm audit` reports moderate advisories in `minimatch`, a build-time dependency of `workbox-build`. Nothing from it ships to the phone. The suggested fix downgrades vite-plugin-pwa, so it is left until upstream updates.
 - Repo description and topics are not set yet (the GitHub CLI isn't installed on the development machine).
 
-## Next: Phase 3
+## Needs a real phone
 
-Manual bill flow: type lines, add people, assign items, and see result cards with the QR code, Pay with UPI link and share text. Needs real-phone checks that the QR scans in GPay and PhonePe and fills in the right amount.
+1. Open a bill's pay cards and scan a friend's QR code with GPay, PhonePe and Paytm. Check the payee name, the amount and the note, then back out without paying.
+2. Tap Pay with UPI on the phone and see which UPI app opens and whether it keeps the amount.
+3. Send a WhatsApp message from a card.
+
+## Next: Phase 4
+
+OCR: image prep, PaddleOCR worker, Tesseract fallback, model caching and progress UI.
