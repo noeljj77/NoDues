@@ -270,6 +270,32 @@ export async function deleteBill(db: NoDuesDB, billId: Id): Promise<void> {
   );
 }
 
+/** A draft nobody typed into: no lines and nobody but the payer. */
+async function isEmptyDraft(db: NoDuesDB, bill: BillRecord): Promise<boolean> {
+  if (bill.status !== 'draft') return false;
+  const [lines, people] = await Promise.all([
+    db.billLines.where('billId').equals(bill.id).count(),
+    db.billPeople.where('billId').equals(bill.id).count(),
+  ]);
+  return lines === 0 && people <= 1;
+}
+
+/**
+ * Deletes drafts that were started and left empty, except `keepId`. Called from
+ * the Bills tab, which is never open while a draft is being edited.
+ */
+export async function purgeEmptyDrafts(db: NoDuesDB, keepId?: Id): Promise<number> {
+  const drafts = await db.bills.where('status').equals('draft').toArray();
+  let removed = 0;
+  for (const bill of drafts) {
+    if (bill.id !== keepId && (await isEmptyDraft(db, bill))) {
+      await deleteBill(db, bill.id);
+      removed++;
+    }
+  }
+  return removed;
+}
+
 /** Friends saved from earlier bills, most recently used first. */
 export async function savedFriends(db: NoDuesDB): Promise<PersonRecord[]> {
   const people = await db.people.filter((p) => !p.isSelf).toArray();
@@ -287,15 +313,24 @@ export async function listOpenBills(db: NoDuesDB): Promise<BillSummary[]> {
   return db.transaction('r', db.bills, db.billLines, db.billPeople, async () => {
     const bills = await db.bills.where('status').notEqual('settled').toArray();
     bills.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    return Promise.all(
+    const summaries = await Promise.all(
       bills.map(async (bill) => {
         const [lines, peopleCount] = await Promise.all([
           db.billLines.where('billId').equals(bill.id).toArray(),
           db.billPeople.where('billId').equals(bill.id).count(),
         ]);
-        return { bill, totalPaise: lines.reduce((s, l) => s + l.amountPaise, 0), peopleCount };
+        return {
+          bill,
+          totalPaise: lines.reduce((s, l) => s + l.amountPaise, 0),
+          peopleCount,
+          lineCount: lines.length,
+        };
       }),
     );
+    // Drafts left empty aren't bills yet.
+    return summaries
+      .filter((s) => !(s.bill.status === 'draft' && s.lineCount === 0 && s.peopleCount <= 1))
+      .map(({ bill, totalPaise, peopleCount }) => ({ bill, totalPaise, peopleCount }));
   });
 }
 

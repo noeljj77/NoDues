@@ -1,8 +1,9 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Camera, ChevronRight, Keyboard, Receipt } from 'lucide-react';
 import { db } from '../../db/index.ts';
-import { billTitle, listOpenBills, type BillSummary } from '../../db/bills.ts';
+import { billTitle, listOpenBills, purgeEmptyDrafts, type BillSummary } from '../../db/bills.ts';
 import { formatDayMonth } from '../../lib/dates.ts';
 import { formatInr } from '../../lib/money.ts';
 import { Screen } from '../../ui/Screen.tsx';
@@ -34,6 +35,9 @@ function billLink({ bill, totalPaise }: BillSummary): string {
 
 export function BillsScreen() {
   const bills = useLiveQuery(() => listOpenBills(db), []);
+  useEffect(() => {
+    void purgeEmptyDrafts(db);
+  }, []);
 
   if (bills === undefined) return <Screen title="Bills">{null}</Screen>;
 

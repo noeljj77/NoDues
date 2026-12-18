@@ -12,6 +12,7 @@ import {
   getSelf,
   listOpenBills,
   loadBill,
+  purgeEmptyDrafts,
   removePersonFromBill,
   saveBillDetails,
   saveLines,
@@ -134,6 +135,23 @@ describe('bills', () => {
       [b, 13500, 1],
       [a, 4000, 1],
     ]);
+  });
+
+  it('hide and clear drafts that were left empty', async () => {
+    const empty = await createDraftBill(db);
+    const typed = await createDraftBill(db);
+    await saveLines(db, typed, [item('Tea', 1, 2000)]);
+    const withFriend = await createDraftBill(db);
+    await addPersonToBill(db, withFriend, 'Bea');
+    const keep = await createDraftBill(db);
+
+    expect((await listOpenBills(db)).map((s) => s.bill.id).sort()).toEqual(
+      [typed, withFriend].sort(),
+    );
+    expect(await purgeEmptyDrafts(db, keep)).toBe(1);
+    expect(await loadBill(db, empty)).toBeUndefined();
+    expect(await loadBill(db, keep)).toBeDefined();
+    expect(await loadBill(db, typed)).toBeDefined();
   });
 
   it('delete everything belonging to a bill', async () => {

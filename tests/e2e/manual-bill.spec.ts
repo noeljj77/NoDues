@@ -170,3 +170,35 @@ test('the items screen explains what to fix', async ({ page }) => {
   );
   await expect(page).toHaveURL(/\/lines$/);
 });
+
+test('holding an item opens its shares sheet, which stays open', async ({ page }) => {
+  await page.goto('/new/manual');
+  await addItem(page, 1, 'Butter Naan', '60', 3);
+  await page.getByRole('button', { name: 'Add people' }).click();
+  await page.getByLabel('Friend’s name').fill('Meera');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('list', { name: 'People on this bill' })).toContainText('Meera');
+  await page.getByRole('button', { name: 'Assign items' }).click();
+
+  const row = page.getByRole('button', { name: /^Butter Naan,/ });
+  const box = await row.boundingBox();
+  if (!box) throw new Error('item row not laid out');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+
+  const sheet = page.getByRole('dialog', { name: 'Butter Naan' });
+  await expect(sheet).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(sheet).toBeVisible();
+  await expect(row).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('a bill left empty does not stay on the Bills tab', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Type a bill' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Items' })).toBeVisible();
+  await page.getByRole('link', { name: 'Bills' }).click();
+  await expect(page.getByRole('heading', { name: 'No bills yet' })).toBeVisible();
+});
