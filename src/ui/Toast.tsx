@@ -39,3 +39,14 @@ export function Toast({ message, actionLabel, onAction, onDismiss, duration = 60
     </div>
   );
 }
+
+/** A toast for tab screens, floating just above the tab bar. */
+export function FloatingToast(props: ToastProps) {
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+3.75rem)] z-40">
+      <div className="px-safe pointer-events-auto mx-auto max-w-xl">
+        <Toast {...props} />
+      </div>
+    </div>
+  );
+}
