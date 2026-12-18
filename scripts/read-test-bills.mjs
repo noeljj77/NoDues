@@ -1,6 +1,7 @@
 // Reads every test bill photo with the app's own bill reader, in WebKit, and saves
 // what it read to tests/fixtures/bills/<name>.ocr.json for the parser tests.
-// Run: node scripts/read-test-bills.mjs [name ...]
+// Run: node scripts/read-test-bills.mjs [--tesseract] [name ...]
+// With --tesseract it uses only the backup reader and writes <name>.tesseract.json.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +10,9 @@ import { createServer } from 'vite';
 
 const photoDir = fileURLToPath(new URL('../tests/fixtures/photos/', import.meta.url));
 const billDir = fileURLToPath(new URL('../tests/fixtures/bills/', import.meta.url));
-const wanted = process.argv.slice(2);
+const args = process.argv.slice(2);
+const tesseract = args.includes('--tesseract');
+const wanted = args.filter((arg) => !arg.startsWith('--'));
 const names = readdirSync(photoDir)
   .filter((file) => file.endsWith('.jpg'))
   .map((file) => basename(file, '.jpg'))
@@ -26,13 +29,34 @@ try {
   await page.goto('http://localhost:5199/');
   for (const name of names) {
     const base64 = readFileSync(`${photoDir}${name}.jpg`).toString('base64');
-    const result = await page.evaluate(async (data) => {
-      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-      const { readBillPhoto } = await import('/src/ocr/index.ts');
-      return readBillPhoto(new Blob([bytes], { type: 'image/jpeg' }));
-    }, base64);
+    const result = await page.evaluate(
+      async ([data, backup]) => {
+        const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+        const blob = new Blob([bytes], { type: 'image/jpeg' });
+        if (!backup) {
+          const { readBillPhoto } = await import('/src/ocr/index.ts');
+          return readBillPhoto(blob);
+        }
+        const { fitWithin, prepareBill, toGray } = await import('/src/ocr/imagePrep.ts');
+        const { readWithTesseract } = await import('/src/ocr/tesseract.ts');
+        const bitmap = await createImageBitmap(blob);
+        const { width, height } = fitWithin(bitmap.width, bitmap.height);
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d');
+        context.drawImage(bitmap, 0, 0, width, height);
+        const { data: rgba } = context.getImageData(0, 0, width, height);
+        const { image, angle } = prepareBill(toGray(rgba, width, height));
+        return readWithTesseract(image, angle, () => {});
+      },
+      [base64, tesseract],
+    );
     result.ms = 0;
-    writeFileSync(`${billDir}${name}.ocr.json`, JSON.stringify(result, round, 1) + '\n');
+    writeFileSync(
+      `${billDir}${name}.${tesseract ? 'tesseract' : 'ocr'}.json`,
+      JSON.stringify(result, round, 1) + '\n',
+    );
     console.log(`${name}: ${String(result.lines.length)} lines`);
   }
 } finally {
