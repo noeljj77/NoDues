@@ -213,14 +213,20 @@ export async function saveLines(db: NoDuesDB, billId: Id, lines: readonly DraftL
  * Adds someone to a bill and returns their id. A saved friend with the same
  * name (ignoring case and spaces) is reused, so their UPI ID and history carry over.
  */
+/** A name as stored: trimmed, with single spaces. */
+export const tidyName = (name: string) => name.trim().replace(/\s+/g, ' ');
+
+/** Friends (not the phone's owner) with this name, ignoring case and spacing. */
+export function friendsNamed(db: NoDuesDB, name: string): Promise<PersonRecord[]> {
+  const key = tidyName(name).toLowerCase();
+  return db.people.filter((p) => !p.isSelf && tidyName(p.name).toLowerCase() === key).toArray();
+}
+
 export async function addPersonToBill(db: NoDuesDB, billId: Id, name: string): Promise<Id> {
-  const clean = name.trim().replace(/\s+/g, ' ');
+  const clean = tidyName(name);
   if (clean === '') throw new Error('A name is needed.');
   return db.transaction('rw', db.bills, db.people, db.billPeople, async () => {
-    const key = clean.toLowerCase();
-    const matches = await db.people
-      .filter((p) => !p.isSelf && p.name.trim().toLowerCase() === key)
-      .toArray();
+    const matches = await friendsNamed(db, clean);
     // A friend on the list wins over a forgotten one of the same name.
     const saved = matches.find((p) => !p.forgotten) ?? matches[0];
     const onBill = await db.billPeople.where('billId').equals(billId).toArray();
@@ -414,12 +420,18 @@ export async function deleteBill(db: NoDuesDB, billId: Id): Promise<BillSnapshot
     const people = db.billPeople.where('billId').equals(billId);
     const assignments = db.assignments.where('billId').equals(billId);
     const photos = db.photos.where('billId').equals(billId);
+    const [lineRows, peopleRows, assignmentRows, photoRows] = await Promise.all([
+      lines.toArray(),
+      people.toArray(),
+      assignments.toArray(),
+      photos.toArray(),
+    ]);
     const snapshot: BillSnapshot = {
       bill,
-      lines: await lines.toArray(),
-      people: await people.toArray(),
-      assignments: await assignments.toArray(),
-      photos: await photos.toArray(),
+      lines: lineRows,
+      people: peopleRows,
+      assignments: assignmentRows,
+      photos: photoRows,
     };
     await Promise.all([lines.delete(), people.delete(), assignments.delete(), photos.delete()]);
     await db.bills.delete(billId);
@@ -478,23 +490,31 @@ export interface BillSummary {
   friendNames: string[];
 }
 
+/** Each bill's total, people and line count, in three queries however many bills there are. */
 async function summarise(db: NoDuesDB, bills: BillRecord[]) {
-  return Promise.all(
-    bills.map(async (bill) => {
-      const [lines, billPeople] = await Promise.all([
-        db.billLines.where('billId').equals(bill.id).toArray(),
-        db.billPeople.where('billId').equals(bill.id).sortBy('position'),
-      ]);
-      const people = await db.people.bulkGet(billPeople.map((bp) => bp.personId));
-      const summary: BillSummary = {
-        bill,
-        totalPaise: lines.reduce((s, l) => s + l.amountPaise, 0),
-        peopleCount: billPeople.length,
-        friendNames: people.flatMap((p) => (p && !p.isSelf ? [p.name] : [])),
-      };
-      return { summary, lineCount: lines.length };
-    }),
-  );
+  const ids = bills.map((b) => b.id);
+  const [lines, billPeople, people] = await Promise.all([
+    db.billLines.where('billId').anyOf(ids).toArray(),
+    db.billPeople.where('billId').anyOf(ids).toArray(),
+    db.people.toArray(),
+  ]);
+  const names = new Map(people.filter((p) => !p.isSelf).map((p) => [p.id, p.name]));
+  return bills.map((bill) => {
+    const own = lines.filter((l) => l.billId === bill.id);
+    const onBill = billPeople
+      .filter((bp) => bp.billId === bill.id)
+      .sort((a, b) => a.position - b.position);
+    const summary: BillSummary = {
+      bill,
+      totalPaise: own.reduce((sum, l) => sum + l.amountPaise, 0),
+      peopleCount: onBill.length,
+      friendNames: onBill.flatMap((bp) => {
+        const name = names.get(bp.personId);
+        return name === undefined ? [] : [name];
+      }),
+    };
+    return { summary, lineCount: own.length };
+  });
 }
 
 const summaryTables = (db: NoDuesDB) => [db.bills, db.billLines, db.billPeople, db.people];

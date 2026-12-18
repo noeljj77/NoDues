@@ -1,4 +1,5 @@
 import type { Id } from '../domain/types.ts';
+import { friendsNamed, tidyName } from './bills.ts';
 import type { NoDuesDB, PersonRecord } from './schema.ts';
 
 export class FriendNameTaken extends Error {
@@ -6,8 +7,6 @@ export class FriendNameTaken extends Error {
     super(`You already have a friend called ${name}.`);
   }
 }
-
-const tidyName = (name: string) => name.trim().replace(/\s+/g, ' ');
 
 /**
  * Renames a friend and sets their UPI ID (null for none). Names stay unique among saved
@@ -21,11 +20,8 @@ export async function updateFriend(
   const name = tidyName(changes.name);
   if (name === '') throw new Error('A name is needed.');
   await db.transaction('rw', db.people, async () => {
-    const key = name.toLowerCase();
-    const clash = await db.people
-      .filter((p) => !p.isSelf && p.id !== id && p.name.trim().toLowerCase() === key)
-      .first();
-    if (clash && !clash.forgotten) throw new FriendNameTaken(clash.name);
+    const clash = (await friendsNamed(db, name)).find((p) => p.id !== id && !p.forgotten);
+    if (clash) throw new FriendNameTaken(clash.name);
     await db.people.update(id, { name, upiId: changes.upiId });
   });
 }

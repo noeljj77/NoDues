@@ -1,4 +1,4 @@
-import { useCallback, useId, useState, type SyntheticEvent } from 'react';
+import { useId, useState, type SyntheticEvent } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronRight, Trash2, Users } from 'lucide-react';
 import { db } from '../../db/index.ts';
@@ -10,30 +10,15 @@ import { Avatar } from '../../ui/Avatar.tsx';
 import { EmptyState } from '../../ui/EmptyState.tsx';
 import { Screen } from '../../ui/Screen.tsx';
 import { Sheet } from '../../ui/Sheet.tsx';
-import { FloatingToast } from '../../ui/Toast.tsx';
+import { useUndo } from '../../ui/useUndo.tsx';
 import { buttonClass } from '../../ui/button.ts';
 
 export function FriendsScreen() {
   const friends = useLiveQuery(() => savedFriends(db), []);
   const [editing, setEditing] = useState<PersonRecord | null>(null);
-  const [forgotten, setForgotten] = useState<PersonRecord | null>(null);
-  const dismiss = useCallback(() => {
-    setForgotten(null);
-  }, []);
+  const { offerUndo, toast } = useUndo({ floating: true });
 
   if (friends === undefined) return <Screen title="Friends">{null}</Screen>;
-
-  const toast = forgotten && (
-    <FloatingToast
-      message={`Removed ${forgotten.name}`}
-      actionLabel="Undo"
-      onAction={() => {
-        void rememberFriend(db, forgotten.id);
-        setForgotten(null);
-      }}
-      onDismiss={dismiss}
-    />
-  );
 
   if (friends.length === 0) {
     return (
@@ -96,8 +81,9 @@ export function FriendsScreen() {
               setEditing(null);
             }}
             onRemove={() => {
-              void forgetFriend(db, editing.id);
-              setForgotten(editing);
+              const friend = editing;
+              void forgetFriend(db, friend.id);
+              offerUndo(`Removed ${friend.name}`, () => rememberFriend(db, friend.id));
               setEditing(null);
             }}
           />

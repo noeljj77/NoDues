@@ -1,43 +1,52 @@
-import { useDeferredValue, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Clock, Search, SearchX, X } from 'lucide-react';
 import { db } from '../../db/index.ts';
 import { billTitle, listSettledBills, type BillSummary } from '../../db/bills.ts';
 import { Screen } from '../../ui/Screen.tsx';
 import { EmptyState } from '../../ui/EmptyState.tsx';
+import { GroupedList } from '../../ui/GroupedList.tsx';
 import { BillRow } from '../bills/BillRow.tsx';
 import { DeletedBillToast } from '../bills/DeletedBillToast.tsx';
 
 const MONTHS = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric' });
 
-/** Matches every word of the search against the bill's name, friends and date. */
-function matches(summary: BillSummary, words: readonly string[]): boolean {
-  const when = new Date(summary.bill.billedAt);
-  const haystack = [
+interface Entry {
+  summary: BillSummary;
+  month: string;
+  /** Everything the search looks in, lower-cased. */
+  text: string;
+}
+
+function entryFor(summary: BillSummary): Entry {
+  const month = MONTHS.format(new Date(summary.bill.billedAt));
+  const text = [
     billTitle(summary.bill),
     summary.bill.restaurant ?? '',
     ...summary.friendNames,
-    MONTHS.format(when),
+    month,
   ]
     .join(' ')
     .toLowerCase();
-  return words.every((word) => haystack.includes(word));
+  return { summary, month, text };
 }
 
-/** Bills grouped by the month of the meal, newest first. */
-function byMonth(bills: readonly BillSummary[]): [string, BillSummary[]][] {
+/** Bills grouped by the month of the meal, keeping their order. */
+function byMonth(entries: readonly Entry[]): Map<string, BillSummary[]> {
   const groups = new Map<string, BillSummary[]>();
-  for (const summary of bills) {
-    const month = MONTHS.format(new Date(summary.bill.billedAt));
-    groups.set(month, [...(groups.get(month) ?? []), summary]);
+  for (const { month, summary } of entries) {
+    const group = groups.get(month);
+    if (group) group.push(summary);
+    else groups.set(month, [summary]);
   }
-  return [...groups];
+  return groups;
 }
 
 export function HistoryScreen() {
   const bills = useLiveQuery(() => listSettledBills(db), []);
   const [query, setQuery] = useState('');
   const search = useDeferredValue(query);
+  const entries = useMemo(() => bills?.map(entryFor) ?? [], [bills]);
 
   if (bills === undefined) return <Screen title="History">{null}</Screen>;
 
@@ -54,7 +63,7 @@ export function HistoryScreen() {
   }
 
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const found = words.length === 0 ? bills : bills.filter((s) => matches(s, words));
+  const found = entries.filter((e) => words.every((word) => e.text.includes(word)));
 
   return (
     <Screen title="History">
@@ -95,17 +104,14 @@ export function HistoryScreen() {
           Try a restaurant, a friend’s name or a month, such as December.
         </EmptyState>
       ) : (
-        byMonth(found).map(([month, summaries]) => (
-          <section key={month} className="mb-6" aria-label={month}>
-            <h2 className="px-4 pb-1.5 text-footnote text-label-2 uppercase">{month}</h2>
-            <ul className="divide-y divide-separator overflow-hidden rounded-card bg-surface">
-              {summaries.map((summary) => (
-                <li key={summary.bill.id}>
-                  <BillRow summary={summary} />
-                </li>
-              ))}
-            </ul>
-          </section>
+        [...byMonth(found)].map(([month, summaries]) => (
+          <GroupedList key={month} header={month}>
+            {summaries.map((summary) => (
+              <li key={summary.bill.id}>
+                <BillRow summary={summary} />
+              </li>
+            ))}
+          </GroupedList>
         ))
       )}
       <DeletedBillToast />

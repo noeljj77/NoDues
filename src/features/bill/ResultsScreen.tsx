@@ -24,6 +24,9 @@ import { PayerDetailsForm } from '../settings/PayerDetailsForm.tsx';
 import { buildPayCards, type PayCard } from './payCards.ts';
 import { WithBill } from './useBill.tsx';
 
+/** Whether this person has something to pay the payer. */
+const owesMoney = (card: PayCard) => !card.isPayer && card.split.totalPaise > 0;
+
 export function ResultsScreen() {
   return <WithBill>{(loaded) => <Results loaded={loaded} />}</WithBill>;
 }
@@ -88,7 +91,7 @@ function Results({ loaded }: { loaded: LoadedBill }) {
   const { cards, totalPaise, payer, payerUpiId } = result;
   const needsDetails = payerUpiId === null || payer.name.trim() === '';
   // Everyone with something to pay; the bill settles once they all have.
-  const owing = cards.filter((c) => !c.isPayer && c.split.totalPaise > 0);
+  const owing = cards.filter(owesMoney);
   const paidCount = owing.filter((c) => c.person.paidAt !== null).length;
   const owingIds = owing.map((c) => c.person.id);
 
@@ -167,7 +170,7 @@ function PersonCard({ card, payerUpiId, onPaid }: PersonCardProps) {
   const { person, split, isPayer, upiUri, shareText } = card;
   const name = displayName(person);
   const headingId = `card-${person.id}`;
-  const owes = !isPayer && split.totalPaise > 0;
+  const owes = owesMoney(card);
   const paid = owes && person.paidAt !== null;
 
   return (
