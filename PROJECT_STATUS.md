@@ -2,16 +2,16 @@
 
 _Last updated: 18 December 2026_
 
-| Phase                        | Status                                      |
-| ---------------------------- | ------------------------------------------- |
-| 1. Scaffold                  | Done, waiting for checks on a real iPhone   |
-| 2. Split engine and UPI      | Done                                        |
-| 3. Manual bill flow          | Done, waiting for real-phone UPI checks     |
-| 4. OCR                       | Done, waiting for the iPhone 12 speed check |
-| 5. Parser and review screen  | Done, waiting for real bill photos          |
-| 6. Polish                    | Next                                        |
-| 7. Accounts and sync (later) | Not started                                 |
-| 8. Showcase                  | Not started                                 |
+| Phase                        | Status                                       |
+| ---------------------------- | -------------------------------------------- |
+| 1. Scaffold                  | Done, waiting for checks on a real iPhone    |
+| 2. Split engine and UPI      | Done                                         |
+| 3. Manual bill flow          | Done, waiting for real-phone UPI checks      |
+| 4. OCR                       | Done, waiting for the iPhone 12 speed check  |
+| 5. Parser and review screen  | Done, waiting for real bill photos           |
+| 6. Polish                    | Done, waiting for VoiceOver and speed checks |
+| 7. Accounts and sync (later) | Next                                         |
+| 8. Showcase                  | Not started                                  |
 
 ## Phase 1: Scaffold
 
@@ -32,6 +32,24 @@ Acceptance:
 - [ ] Installs to the iPhone Home Screen and opens full screen. Covered by tests for the manifest, icons and meta tags; needs a check on a real iPhone over HTTPS (see the checklist in PWA_SETUP.md).
 - [x] CI runs typecheck, lint and tests on every push.
 - [x] git log shows only noeljj77, and no private tooling files are in the repo.
+
+## Phase 6: Polish
+
+Built:
+
+- **Paid tracking**: each friend's pay card has a Mark as paid button. Paid cards show the date and hide the QR code; Mark as not paid undoes it. The top of the cards says how many have paid. Once everyone who owes something has paid, the bill is settled and moves to History; unticking anyone brings it back.
+- **History** (`/history`): settled bills grouped by month, newest first, with search by restaurant, friend or month and a "no bills match" state. Bills reopen on their pay cards, and Edit still works; a settled bill stays in History after a fix.
+- **Friends** (`/friends`): saved friends in alphabetical order. Tap one to rename them or add a UPI ID (checked as you save), or to delete them with Undo. Two friends can't share a name, because bills find friends by name.
+- **Undo** as a toast for deleting a line (Phase 5), removing someone from a bill, taking someone off an item, deleting a bill (from its pay cards) and deleting a friend. No confirm dialogs anywhere.
+- Bill rows on Bills and History say who was there ("Asha, Ravi and Zoya").
+- Accessibility pass: every control on every screen has a name and is at least 44 points tall (checked by script at 390 × 844); avatars always carry initials; paid status is text, not just colour. Every screen checked in light and dark.
+
+Checks: typecheck, lint and formatting clean; 270 unit tests and 18 iPhone WebKit tests pass. The browser journey now scans a bill, fixes a price, adds four friends, removes one by mistake and undoes it, removes another, assigns everything, checks four equal shares of ₹433.00, marks everyone paid, finds the bill in History by searching a friend's name and reopens it.
+
+Acceptance:
+
+- [ ] The 60-second photo-to-links goal is met on a real bill (needs a real phone; see below).
+- [ ] VoiceOver can complete the full flow (needs a real iPhone; see below).
 
 ## Phase 5: Parser and review screen
 
@@ -120,7 +138,10 @@ Acceptance:
 - **Your name and UPI ID are asked for on the pay cards** the first time, as well as in Settings, so the first bill doesn't need a detour.
 - **Friends are matched by name** across bills (ignoring case), so a saved friend is reused when you type their name again.
 - **Empty drafts are cleared** when you return to the Bills tab.
-- **Paid tracking, History and deleting bills** are Phase 6, as planned; bills stay on the Bills tab until then.
+- **Deleting a friend keeps their record, hidden**, so past bills still show their name. Adding the same name to a new bill brings them back.
+- **A friend's UPI ID is only for your records.** Payments always go to the payer's UPI ID.
+- **A bill settles when everyone with something to pay has paid.** Friends who owe ₹0 aren't waited for.
+- **Backup and restore (.zip with photos) is not built yet.** The brief lists it under privacy; it fits best with Phase 7, where data starts leaving the phone.
 - **Test bills are invented, not real photos**, so the public repo holds no one's real bill. They cover the layouts and damage the brief lists.
 - **On bills that print paise, a bare whole number is not read as money above the items** (table numbers, pincodes), unless the items themselves are in whole rupees.
 - **Reviewing and editing share one screen**: scanned bills open on the same items screen as typed ones, with the photo, notes and total check added.
@@ -138,8 +159,10 @@ Acceptance:
 3. Send a WhatsApp message from a card.
 4. Scan a real restaurant bill and time it from tapping the photo to seeing the lines (target: under 8 seconds on an iPhone 12; the first scan also downloads the reader).
 5. Turn on Airplane Mode and scan again.
-6. Scan 15 or more real restaurant bills and note which lines needed fixing. Send the photos only if you're happy for them to be public.
+6. Time a real bill from photo to pay cards (target: under 60 seconds for 6 items and 4 friends).
+7. Turn on VoiceOver and go through scan, review, people, assign, pay cards and marking paid.
+8. Scan 15 or more real restaurant bills and note which lines needed fixing. Send the photos only if you're happy for them to be public.
 
-## Next: Phase 6
+## Next: Phase 7
 
-Polish: paid tracking, History, saved friends, undo, empty states, dark mode and an accessibility pass.
+Accounts and sync: Supabase Auth (email and Google), migrations, row-level security with pgTAP tests, offline outbox sync and optional photo backup. This needs a Supabase project and Google sign-in set up by you.
