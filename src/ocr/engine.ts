@@ -6,7 +6,6 @@ import { fitWithin, prepareBill, toGray } from './imagePrep.ts';
 import { modelsCached } from './modelStore.ts';
 import { paddleFileUrls } from './paddle/files.ts';
 import type { ReadRequest, WorkerReply } from './paddle/protocol.ts';
-import { readWithTesseract, stopTesseract } from './tesseract.ts';
 import type { GrayImage, OcrProgress, OcrResult } from './types.ts';
 
 export type OcrErrorCode = 'unreadable' | 'offline' | 'cancelled' | 'failed';
@@ -177,7 +176,8 @@ export async function readBillPhoto(photo: Blob, { signal, onProgress }: ReadOpt
     );
   }
 
-  // This phone can't run PaddleOCR: read with Tesseract instead.
+  // This phone can't run PaddleOCR: read with Tesseract instead, loaded only when needed.
+  const { readWithTesseract, stopTesseract } = await import('./tesseract.ts');
   const { image, angle } =
     outcome.prepared ?? prepareBill(toGray(decoded.rgba, decoded.width, decoded.height));
   const onAbort = () => void stopTesseract();

@@ -44,7 +44,20 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,webmanifest}'],
+        // The bill reader's big files load on the first scan, not at install. PaddleOCR's go into
+        // their own cache from the app (src/ocr/modelStore.ts); the Tesseract backup's are cached here.
+        globIgnores: ['**/tesseract-core-*'],
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) =>
+              url.pathname.includes('/tesseract-core-') ||
+              url.pathname.startsWith('/models/tesseract/'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'nodues-tesseract' },
+          },
+        ],
         navigateFallback: 'index.html',
+        navigateFallbackDenylist: [/^\/models\//],
         cleanupOutdatedCaches: true,
       },
     }),

@@ -327,7 +327,7 @@ function ItemRow({ line, number, showErrors, nameRef, onChange, onRemove }: Item
           autoCapitalize="words"
           autoComplete="off"
           enterKeyHint="next"
-          className={`${inputClass} flex-1 font-medium placeholder:aria-invalid:text-danger`}
+          className={`${inputClass} flex-1 font-medium aria-invalid:placeholder:text-danger`}
         />
         {onRemove && (
           <button
