@@ -40,6 +40,8 @@ export interface SyncState {
   lastSyncedAt: string | null;
   backupPhotos: boolean;
   error: string | null;
+  /** Why the last sign-in was turned away, such as a different account with changes unsent. */
+  signInNotice: string | null;
 }
 
 const ACCOUNT_KEY = 'sync.account';
@@ -59,6 +61,7 @@ let state: SyncState = {
   lastSyncedAt: null,
   backupPhotos: false,
   error: null,
+  signInNotice: null,
 };
 const listeners = new Set<() => void>();
 
@@ -67,15 +70,15 @@ function update(changes: Partial<SyncState>) {
   for (const l of listeners) l();
 }
 
+/** The sync state right now. */
+export const currentSyncState = (): SyncState => state;
+
 /** The sync state, for screens. */
 export function useSyncState(): SyncState {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => state,
-  );
+  return useSyncExternalStore((l) => {
+    listeners.add(l);
+    return () => listeners.delete(l);
+  }, currentSyncState);
 }
 
 let clientPromise: Promise<SupabaseClient> | null = null;
@@ -107,7 +110,13 @@ async function setting<T>(key: string): Promise<T | undefined> {
   return (await syncDb.settings.get(key))?.value as T | undefined;
 }
 
-let adopting: Promise<void> | null = null;
+let running: Promise<void> | null = null;
+let again = false;
+/** Read through a function: a sync started meanwhile sets it, which narrowing can't see. */
+const rerun = () => again;
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+let adopting: Promise<boolean> | null = null;
 
 /** Takes a session from Supabase: a new sign-in adopts this phone's rows into the account. */
 async function onSession(event: string, session: Session | null) {
@@ -119,21 +128,45 @@ async function onSession(event: string, session: Session | null) {
     return;
   }
   if (state.account?.userId === user.id) {
-    if (state.phase === 'needs-sign-in') update({ phase: 'idle' });
+    if (state.phase === 'needs-sign-in') update({ phase: 'idle', signInNotice: null });
     if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') scheduleSync(0);
     return;
   }
   adopting ??= (async () => {
-    // Another account's rows never mix with this one's.
-    if (state.account) await clearLocalData(syncDb);
+    const previous = state.account;
+    if (previous) {
+      // Another account's rows never mix with this one's. A sync still running for the old
+      // account finishes first, so nothing it writes is left behind to be adopted.
+      clearTimeout(timer);
+      await running;
+      if ((await pendingCount(db)) > 0) {
+        // Clearing would lose changes the old account never got: refuse the new one.
+        const c = await client();
+        await c.auth.signOut({ scope: 'local' });
+        update({
+          phase: 'needs-sign-in',
+          signInNotice: `Sign in as ${previous.email ?? 'the account you used before'}. This iPhone has changes that haven’t reached it yet.`,
+        });
+        return false;
+      }
+      await clearLocalData(syncDb);
+    }
     const account: Account = { userId: user.id, email: user.email ?? null };
     await adoptLocalRows(db, user.id);
     await syncDb.settings.put({ key: ACCOUNT_KEY, value: account });
     setCurrentOwnerId(user.id);
-    update({ account, phase: 'idle', error: null });
+    // Settings were cleared with the old account's rows: photo backup starts off again.
+    update({
+      account,
+      phase: 'idle',
+      error: null,
+      signInNotice: null,
+      backupPhotos: false,
+      lastSyncedAt: null,
+    });
+    return true;
   })().finally(() => (adopting = null));
-  await adopting;
-  scheduleSync(0);
+  if (await adopting) scheduleSync(0);
 }
 
 async function remote(): Promise<SyncRemote | null> {
@@ -144,11 +177,6 @@ async function remote(): Promise<SyncRemote | null> {
   const { supabaseRemote } = await import('./supabaseRemote.ts');
   return supabaseRemote(c, state.account.userId);
 }
-
-let running: Promise<void> | null = null;
-let again = false;
-/** Read through a function: a sync started meanwhile sets it, which narrowing can't see. */
-const rerun = () => again;
 
 /** Syncs now, or right after the sync already running. */
 export async function syncNow(): Promise<void> {
@@ -192,7 +220,6 @@ export async function syncNow(): Promise<void> {
   return running;
 }
 
-let timer: ReturnType<typeof setTimeout> | undefined;
 function scheduleSync(delay = DEBOUNCE_MS) {
   if (!state.account) return;
   clearTimeout(timer);
@@ -296,10 +323,19 @@ export async function signOut({ force = false } = {}): Promise<number> {
   }
   const c = await client();
   await c.auth.signOut({ scope: 'local' });
+  // Let a sync already under way finish, so none of its rows land after the phone is emptied.
   clearTimeout(timer);
+  await running;
   await clearLocalData(syncDb);
   setCurrentOwnerId(null);
-  update({ account: null, phase: 'idle', backupPhotos: false, lastSyncedAt: null, error: null });
+  update({
+    account: null,
+    phase: 'idle',
+    backupPhotos: false,
+    lastSyncedAt: null,
+    error: null,
+    signInNotice: null,
+  });
   return 0;
 }
 

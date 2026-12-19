@@ -107,8 +107,11 @@ function GoogleMark() {
   );
 }
 
-/** Google, or a 6-digit code sent by email. A code works in a Home Screen app, a link doesn't. */
-function SignIn({ email: knownEmail }: { email?: string | null }) {
+/**
+ * Google, or a 6-digit code sent by email. A code works in a Home Screen app, a link doesn't.
+ * `notice` is a problem from sync itself, such as signing in to the wrong account.
+ */
+function SignIn({ email: knownEmail, notice }: { email?: string | null; notice?: string | null }) {
   const id = useId();
   const [email, setEmail] = useState(knownEmail ?? '');
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -156,9 +159,10 @@ function SignIn({ email: knownEmail }: { email?: string | null }) {
     void run(() => verifyEmailCode(sentTo, code));
   }
 
-  const errorLine = error && (
+  const shownError = error ?? notice ?? null;
+  const errorLine = shownError && (
     <p id={`${id}-error`} role="alert" className="px-4 pt-1.5 text-footnote text-danger">
-      {error}
+      {shownError}
     </p>
   );
 
@@ -186,8 +190,8 @@ function SignIn({ email: knownEmail }: { email?: string | null }) {
               autoComplete="one-time-code"
               enterKeyHint="go"
               autoFocus
-              aria-invalid={error !== null}
-              aria-describedby={error ? `${id}-error` : undefined}
+              aria-invalid={shownError !== null}
+              aria-describedby={shownError ? `${id}-error` : undefined}
               className={`${field} tracking-[0.2em] tabular-nums`}
             />
           </li>
@@ -262,8 +266,8 @@ function SignIn({ email: knownEmail }: { email?: string | null }) {
               autoCorrect="off"
               spellCheck={false}
               enterKeyHint="send"
-              aria-invalid={error !== null}
-              aria-describedby={error ? `${id}-error` : undefined}
+              aria-invalid={shownError !== null}
+              aria-describedby={shownError ? `${id}-error` : undefined}
               className={field}
             />
           </li>
@@ -376,7 +380,7 @@ function SignedIn({ s }: { s: SyncState }) {
         </li>
       </GroupedList>
 
-      {s.phase === 'needs-sign-in' && <SignIn email={s.account?.email} />}
+      {s.phase === 'needs-sign-in' && <SignIn email={s.account?.email} notice={s.signInNotice} />}
 
       <GroupedList
         header="Photos"
