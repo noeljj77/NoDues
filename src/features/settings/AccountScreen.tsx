@@ -70,7 +70,7 @@ function status(s: SyncState, now: number): { icon: typeof Check; text: string; 
   }
 }
 
-/** A clock that ticks each minute, for "5 min ago". */
+/** A clock that ticks every 30 seconds, for "5 min ago". */
 function useNow() {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

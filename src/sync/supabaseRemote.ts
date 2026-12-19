@@ -1,18 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { RemoteError, type RemoteErrorKind, type SyncRemote } from './remote.ts';
-import type { RemoteKey, RemoteRow, RemoteTable } from './rows.ts';
+import { chunks } from '../lib/chunks.ts';
+import { REMOTE_KEYS, type RemoteKey, type RemoteRow, type RemoteTable } from './rows.ts';
 
 const BUCKET = 'bill-photos';
 const IN_LIMIT = 100;
-
-const CONFLICT: Record<RemoteTable, string> = {
-  people: 'id',
-  bills: 'id',
-  bill_lines: 'id',
-  bill_people: 'bill_id,person_id',
-  assignments: 'line_id,person_id',
-  photos: 'id',
-};
 
 interface ErrorLike {
   message?: string;
@@ -22,7 +14,7 @@ interface ErrorLike {
 }
 
 /** Sorts a Supabase failure into offline (try later), auth (sign in again) or rejected. */
-export function classify(error: ErrorLike, status?: number): RemoteErrorKind {
+function classify(error: ErrorLike, status?: number): RemoteErrorKind {
   const code = status ?? Number(error.status ?? error.statusCode ?? 0);
   const message = error.message ?? '';
   if (
@@ -49,12 +41,6 @@ function fail(error: ErrorLike, status?: number): never {
   throw new RemoteError(classify(error, status), error.message ?? 'The account didn’t answer.');
 }
 
-function chunks<T>(items: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
-  return out;
-}
-
 /** Runs a Supabase call, turning a thrown network error into an `offline` RemoteError. */
 async function attempt<T>(call: () => PromiseLike<T>): Promise<T> {
   try {
@@ -72,20 +58,22 @@ export function supabaseRemote(client: SupabaseClient, userId: string): SyncRemo
 
     async upsert(table: RemoteTable, rows: RemoteRow[]) {
       const { error, status } = await attempt(() =>
-        client.from(table).upsert(rows, { onConflict: CONFLICT[table] }),
+        client.from(table).upsert(rows, { onConflict: REMOTE_KEYS[table].join(',') }),
       );
       if (error) fail(error, status);
     },
 
     async markDeleted(table: RemoteTable, keys: RemoteKey[]) {
       const now = new Date().toISOString();
-      const [first, second] = CONFLICT[table].split(',') as [string, string | undefined];
+      const [first, second] = REMOTE_KEYS[table] as [string, string | undefined];
       // Group by the first key column, so each request marks many rows.
       const groups = new Map<string, string[]>();
       for (const key of keys) {
         const head = second ? (key[first] ?? '') : '';
         const value = (second ? key[second] : key[first]) ?? '';
-        groups.set(head, [...(groups.get(head) ?? []), value]);
+        const group = groups.get(head);
+        if (group) group.push(value);
+        else groups.set(head, [value]);
       }
       for (const [head, values] of groups) {
         for (const part of chunks(values, IN_LIMIT)) {

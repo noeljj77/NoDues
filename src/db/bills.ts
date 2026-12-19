@@ -216,10 +216,13 @@ export async function saveLines(db: NoDuesDB, billId: Id, lines: readonly DraftL
 /** A name as stored: trimmed, with single spaces. */
 export const tidyName = (name: string) => name.trim().replace(/\s+/g, ' ');
 
+/** What makes two names the same person: case and spacing don't count. */
+export const nameKey = (name: string) => tidyName(name).toLowerCase();
+
 /** Friends (not the phone's owner) with this name, ignoring case and spacing. */
 export function friendsNamed(db: NoDuesDB, name: string): Promise<PersonRecord[]> {
-  const key = tidyName(name).toLowerCase();
-  return db.people.filter((p) => !p.isSelf && tidyName(p.name).toLowerCase() === key).toArray();
+  const key = nameKey(name);
+  return db.people.filter((p) => !p.isSelf && nameKey(p.name) === key).toArray();
 }
 
 export async function addPersonToBill(db: NoDuesDB, billId: Id, name: string): Promise<Id> {

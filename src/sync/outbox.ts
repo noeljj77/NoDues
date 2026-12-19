@@ -1,6 +1,10 @@
 import type { DBCore, DBCoreMutateRequest, DBCoreTable, Middleware } from 'dexie';
 
-/** The tables that sync to an account. Settings and the outbox itself stay on the phone. */
+/**
+ * The tables that sync to an account; settings and the outbox itself stay on the phone. In the
+ * order rows are sent and fetched: people and bills before what hangs off them, so the
+ * account's database never sees a line before its bill.
+ */
 export const SYNCED_TABLES = [
   'people',
   'bills',

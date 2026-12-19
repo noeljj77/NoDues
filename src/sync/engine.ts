@@ -1,7 +1,14 @@
 import type { IndexableType, Table } from 'dexie';
-import { tidyName } from '../db/bills.ts';
+import { nameKey } from '../db/bills.ts';
+import { chunks } from '../lib/chunks.ts';
 import type { NoDuesDB, PersonRecord, PhotoRecord } from '../db/schema.ts';
-import { outboxEntry, outboxId, type OutboxEntry, type SyncedTable } from './outbox.ts';
+import {
+  outboxEntry,
+  outboxId,
+  type OutboxEntry,
+  type RowKey,
+  type SyncedTable,
+} from './outbox.ts';
 import { RemoteError, type SyncRemote } from './remote.ts';
 import {
   fromRemote,
@@ -11,6 +18,7 @@ import {
   remoteKey,
   SYNC_ORDER,
   toRemote,
+  type RemotePhoto,
   type RemoteRow,
 } from './rows.ts';
 
@@ -86,16 +94,15 @@ export async function adoptLocalRows(db: NoDuesDB, userId: string): Promise<void
 async function settle(db: NoDuesDB, sent: OutboxEntry[], refused: Map<OutboxEntry, string>) {
   if (sent.length === 0 && refused.size === 0) return;
   await db.transaction('rw', db.outbox, async () => {
-    for (const entry of sent) {
-      const current = await db.outbox.get(entry.id);
-      if (current?.rev === entry.rev) await db.outbox.delete(entry.id);
-    }
-    for (const [entry, error] of refused) {
-      const current = await db.outbox.get(entry.id);
-      if (current?.rev === entry.rev) {
-        await db.outbox.update(entry.id, { failures: (current.failures ?? 0) + 1, error });
-      }
-    }
+    const now = await db.outbox.bulkGet(sent.map((e) => e.id));
+    await db.outbox.bulkDelete(sent.filter((e, i) => now[i]?.rev === e.rev).map((e) => e.id));
+    const tried = [...refused];
+    const current = await db.outbox.bulkGet(tried.map(([e]) => e.id));
+    const unchanged = tried.flatMap(([entry, error], i) => {
+      const c = current[i];
+      return c?.rev === entry.rev ? [{ ...c, failures: (c.failures ?? 0) + 1, error }] : [];
+    });
+    await db.outbox.bulkPut(unchanged);
   });
 }
 
@@ -118,9 +125,9 @@ async function sendEach<T>(
     await send(items);
     items.forEach(done);
   } catch (error) {
-    refusal(error);
+    const reason = refusal(error);
     if (items.length === 1) {
-      refused(items[0] as T, refusal(error));
+      refused(items[0] as T, reason);
       return;
     }
     for (const item of items) {
@@ -147,14 +154,20 @@ export async function push(
     const queued = entries.filter((e) => e.table === table);
     if (queued.length === 0) continue;
     const remoteTable = REMOTE_TABLE[table];
-    const rows = await rowsOf(db, table).bulkGet(queued.map((e) => e.key as IndexableType));
-    const upserts: { entry: OutboxEntry; row: AnyRow }[] = [];
+    const isPhotos = table === 'photos';
+    const keys = queued.map((e) => e.key as IndexableType);
+    // A photo row holds the image itself, so only its key is read until its batch is sent.
+    const photoIds = isPhotos
+      ? new Set(await db.photos.where(':id').anyOf(keys).primaryKeys())
+      : null;
+    const rows = photoIds ? [] : await rowsOf(db, table).bulkGet(keys);
+    const upserts: OutboxEntry[] = [];
     const deletes: OutboxEntry[] = [];
     queued.forEach((entry, i) => {
-      const row = rows[i];
-      if (row) upserts.push({ entry, row });
+      if (photoIds ? photoIds.has(String(entry.key)) : rows[i]) upserts.push(entry);
       else deletes.push(entry);
     });
+    const rowOf = new Map(queued.map((e, i) => [e.id, rows[i]]));
 
     const sent: OutboxEntry[] = [];
     const refused = new Map<OutboxEntry, string>();
@@ -164,7 +177,7 @@ export async function push(
       await sendEach(
         deletes,
         async (group) => {
-          if (table === 'photos') {
+          if (isPhotos) {
             await remote.removePhotos(group.map((e) => photoPath(remote.userId, String(e.key))));
           }
           await remote.markDeleted(
@@ -178,27 +191,37 @@ export async function push(
     }
 
     // Without photo backup, photos stay on the phone; turning it on queues them all again.
-    const toSend = table === 'photos' && !backupPhotos ? [] : upserts;
-    if (toSend !== upserts) sent.push(...upserts.map((u) => u.entry));
-
-    for (let i = 0; i < toSend.length; i += UPSERT_BATCH) {
-      await sendEach(
-        toSend.slice(i, i + UPSERT_BATCH),
-        async (group) => {
-          if (table === 'photos') {
-            for (const { row } of group) {
-              const photo = row as unknown as PhotoRecord;
-              await remote.putPhoto(photoPath(remote.userId, photo.id), photo.bytes, photo.type);
+    if (isPhotos && !backupPhotos) {
+      sent.push(...upserts);
+    } else {
+      for (const batch of chunks(upserts, UPSERT_BATCH)) {
+        if (isPhotos) {
+          const photos = await db.photos.bulkGet(batch.map((e) => String(e.key)));
+          batch.forEach((e, i) => rowOf.set(e.id, photos[i] as AnyRow | undefined));
+        }
+        // A row deleted since the batch was chosen has a newer entry that sends the delete.
+        const ready = batch.filter((e) => rowOf.get(e.id));
+        sent.push(...batch.filter((e) => !rowOf.get(e.id)));
+        if (ready.length === 0) continue;
+        await sendEach(
+          ready,
+          async (group) => {
+            const groupRows = group.map((e) => rowOf.get(e.id) as AnyRow);
+            if (isPhotos) {
+              for (const row of groupRows) {
+                const photo = row as unknown as PhotoRecord;
+                await remote.putPhoto(photoPath(remote.userId, photo.id), photo.bytes, photo.type);
+              }
             }
-          }
-          await remote.upsert(
-            remoteTable,
-            group.map(({ row }) => toRemote(table, row as never, remote.userId)),
-          );
-        },
-        (u) => sent.push(u.entry),
-        (u, error) => refused.set(u.entry, error),
-      );
+            await remote.upsert(
+              remoteTable,
+              groupRows.map((row) => toRemote(table, row as never, remote.userId)),
+            );
+          },
+          (e) => sent.push(e),
+          (e, error) => refused.set(e, error),
+        );
+      }
     }
 
     await settle(db, sent, refused);
@@ -218,50 +241,58 @@ async function applyRows(
   page: RemoteRow[],
 ): Promise<number> {
   // Photo bytes download before the write, which can't wait on the network.
+  // Bytes of photos this phone doesn't have yet. Photos it has keep the bytes they have.
   const bytes = new Map<string, ArrayBuffer>();
   if (table === 'photos') {
     const live = page.filter((r) => !r.deleted_at).map((r) => String(r.id));
-    const have = await raw.photos.bulkGet(live);
-    for (const [i, id] of live.entries()) {
-      if (have[i]) continue;
+    const have = new Set(await raw.photos.where(':id').anyOf(live).primaryKeys());
+    for (const id of live) {
+      if (have.has(id)) continue;
       const got = await remote.getPhoto(photoPath(remote.userId, id));
       if (got) bytes.set(id, got);
     }
   }
   const rows = rowsOf(raw, table);
   return raw.transaction('rw', rows, raw.outbox, async () => {
-    let applied = 0;
-    for (const r of page) {
-      const key = localKey(table, r);
-      if (await raw.outbox.get(outboxId(table, key))) continue;
+    const keys = page.map((r) => localKey(table, r));
+    const unsent = await raw.outbox.bulkGet(keys.map((k) => outboxId(table, k)));
+    const deletes: RowKey[] = [];
+    const puts: AnyRow[] = [];
+    let updated = 0;
+    for (const [i, r] of page.entries()) {
+      if (unsent[i]) continue;
       if (r.deleted_at) {
-        await rows.delete(key);
+        deletes.push(keys[i] as RowKey);
       } else if (table === 'photos') {
-        const photo = fromRemote(table, r) as Omit<PhotoRecord, 'bytes'>;
-        const existing = await raw.photos.get(photo.id);
-        const photoBytes = existing?.bytes ?? bytes.get(photo.id);
-        if (!photoBytes) continue;
-        await raw.photos.put({ ...photo, bytes: photoBytes });
+        const photo = fromRemote(table, r) as RemotePhoto;
+        const fetched = bytes.get(photo.id);
+        // A photo already on the phone keeps its bytes; only its details change.
+        if (fetched) puts.push({ ...photo, bytes: fetched });
+        else updated += await raw.photos.update(photo.id, photo);
       } else {
-        await rows.put(fromRemote(table, r) as unknown as AnyRow);
+        puts.push(fromRemote(table, r) as unknown as AnyRow);
       }
-      applied++;
     }
-    return applied;
+    await rows.bulkDelete(deletes);
+    await rows.bulkPut(puts);
+    return deletes.length + puts.length + updated;
   });
 }
 
-/** Fetches everything changed in the account since the last pull. */
-export async function pull(raw: NoDuesDB, remote: SyncRemote): Promise<number> {
+/** Fetches everything changed in the account since the last pull. Returns rows per table. */
+export async function pull(
+  raw: NoDuesDB,
+  remote: SyncRemote,
+): Promise<Partial<Record<SyncedTable, number>>> {
   const cursors = ((await raw.settings.get(CURSORS_KEY))?.value ?? {}) as Cursors;
-  let received = 0;
+  const received: Partial<Record<SyncedTable, number>> = {};
   for (const table of SYNC_ORDER) {
     const last = cursors[table];
     let since = last ? new Date(Date.parse(last) - PULL_OVERLAP_MS).toISOString() : null;
     let newest = last;
     for (;;) {
       const page = await remote.changedSince(REMOTE_TABLE[table], since, PULL_PAGE);
-      received += await applyRows(raw, remote, table, page);
+      received[table] = (received[table] ?? 0) + (await applyRows(raw, remote, table, page));
       const end = page.at(-1)?.changed_at;
       if (typeof end === 'string') {
         since = end;
@@ -315,8 +346,10 @@ export async function mergeDuplicatePeople(db: NoDuesDB): Promise<number> {
     async () => {
       const groups = new Map<string, PersonRecord[]>();
       for (const p of await db.people.toArray()) {
-        const key = p.isSelf ? 'self' : `friend:${tidyName(p.name).toLowerCase()}`;
-        groups.set(key, [...(groups.get(key) ?? []), p]);
+        const key = p.isSelf ? 'self' : `friend:${nameKey(p.name)}`;
+        const group = groups.get(key);
+        if (group) group.push(p);
+        else groups.set(key, [p]);
       }
       let merged = 0;
       for (const group of groups.values()) {
@@ -342,9 +375,11 @@ export async function syncOnce(
   options: SyncOptions,
 ): Promise<SyncReport> {
   const first = await push(db, remote, options);
-  const received = await pull(raw, remote);
+  const pulled = await pull(raw, remote);
+  const received = Object.values(pulled).reduce((a, b) => a + b, 0);
   let { sent, refused } = first;
-  if ((await mergeDuplicatePeople(db)) > 0) {
+  // Duplicates only appear when people arrive from another phone.
+  if (pulled.people && (await mergeDuplicatePeople(db)) > 0) {
     const again = await push(db, remote, options);
     sent += again.sent;
     refused = again.refused;

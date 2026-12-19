@@ -10,7 +10,7 @@ import type {
   PhotoRecord,
 } from '../db/schema.ts';
 import type { OcrResult } from '../ocr/types.ts';
-import type { RowKey, SyncedTable } from './outbox.ts';
+import { SYNCED_TABLES, type RowKey, type SyncedTable } from './outbox.ts';
 
 /**
  * How rows look in the account's database: snake_case, timestamps as Postgres returns them,
@@ -33,38 +33,31 @@ export const REMOTE_TABLE: Record<SyncedTable, RemoteTable> = {
   photos: 'photos',
 };
 
-/**
- * The order rows are sent and fetched in: people and bills before what hangs off them, so the
- * account's database never sees a line before its bill.
- */
-export const SYNC_ORDER: readonly SyncedTable[] = [
-  'people',
-  'bills',
-  'billLines',
-  'billPeople',
-  'assignments',
-  'photos',
-];
+/** The order rows are sent and fetched in: parents first. */
+export const SYNC_ORDER: readonly SyncedTable[] = SYNCED_TABLES;
 
-const KEY_COLUMNS: Record<SyncedTable, readonly string[]> = {
+/** The columns that name one row of each table in the account. */
+export const REMOTE_KEYS: Record<RemoteTable, readonly string[]> = {
   people: ['id'],
   bills: ['id'],
-  billLines: ['id'],
-  billPeople: ['bill_id', 'person_id'],
+  bill_lines: ['id'],
+  bill_people: ['bill_id', 'person_id'],
   assignments: ['line_id', 'person_id'],
   photos: ['id'],
 };
 
+const keyColumns = (table: SyncedTable) => REMOTE_KEYS[REMOTE_TABLE[table]];
+
 /** The key columns of a row in `table`, from its local key. */
 export function remoteKey(table: SyncedTable, key: RowKey): RemoteKey {
-  const columns = KEY_COLUMNS[table];
+  const columns = keyColumns(table);
   const parts = typeof key === 'string' ? [key] : key;
   return Object.fromEntries(columns.map((c, i) => [c, String(parts[i])]));
 }
 
 /** The local key of a row from the account. */
 export function localKey(table: SyncedTable, row: RemoteRow): RowKey {
-  const parts = KEY_COLUMNS[table].map((c) => String(row[c]));
+  const parts = keyColumns(table).map((c) => String(row[c]));
   return parts.length === 1 ? (parts[0] ?? '') : parts;
 }
 
@@ -76,6 +69,11 @@ type LocalRow =
 
 /** A local row as the account stores it. Photos go without their bytes, which upload apart. */
 export function toRemote(table: SyncedTable, row: LocalRow, userId: string): RemoteRow {
+  // Sending a row means it exists, even if another phone had deleted it.
+  return { ...columnsOf(table, row, userId), deleted_at: null };
+}
+
+function columnsOf(table: SyncedTable, row: LocalRow, userId: string): RemoteRow {
   switch (table) {
     case 'people': {
       const p = row as PersonRecord;
@@ -87,7 +85,6 @@ export function toRemote(table: SyncedTable, row: LocalRow, userId: string): Rem
         is_self: p.isSelf,
         last_used_at: p.lastUsedAt,
         forgotten: p.forgotten === true,
-        deleted_at: null,
       };
     }
     case 'bills': {
@@ -105,7 +102,6 @@ export function toRemote(table: SyncedTable, row: LocalRow, userId: string): Rem
         ocr_engine: b.ocrEngine,
         created_at: b.createdAt,
         updated_at: b.updatedAt,
-        deleted_at: null,
       };
     }
     case 'billLines': {
@@ -122,7 +118,6 @@ export function toRemote(table: SyncedTable, row: LocalRow, userId: string): Rem
         confidence: l.confidence,
         bbox: l.bbox,
         source: l.source,
-        deleted_at: null,
       };
     }
     case 'billPeople': {
@@ -132,7 +127,6 @@ export function toRemote(table: SyncedTable, row: LocalRow, userId: string): Rem
         person_id: bp.personId,
         position: bp.position,
         paid_at: bp.paidAt,
-        deleted_at: null,
       };
     }
     case 'assignments': {
@@ -142,7 +136,6 @@ export function toRemote(table: SyncedTable, row: LocalRow, userId: string): Rem
         person_id: a.personId,
         bill_id: a.billId,
         shares: a.shares,
-        deleted_at: null,
       };
     }
     case 'photos': {
@@ -155,7 +148,6 @@ export function toRemote(table: SyncedTable, row: LocalRow, userId: string): Rem
         height: ph.height,
         ocr: ph.ocr ?? null,
         created_at: ph.createdAt,
-        deleted_at: null,
       };
     }
   }

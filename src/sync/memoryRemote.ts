@@ -1,14 +1,5 @@
 import { RemoteError, type SyncRemote } from './remote.ts';
-import type { RemoteKey, RemoteRow, RemoteTable } from './rows.ts';
-
-const KEYS: Record<RemoteTable, string[]> = {
-  people: ['id'],
-  bills: ['id'],
-  bill_lines: ['id'],
-  bill_people: ['bill_id', 'person_id'],
-  assignments: ['line_id', 'person_id'],
-  photos: ['id'],
-};
+import { REMOTE_KEYS, type RemoteKey, type RemoteRow, type RemoteTable } from './rows.ts';
 
 /** Which table a row must find its parent in, as the real database's foreign keys require. */
 const PARENTS: Partial<Record<RemoteTable, [string, RemoteTable][]>> = {
@@ -27,7 +18,7 @@ const PARENTS: Partial<Record<RemoteTable, [string, RemoteTable][]>> = {
 };
 
 const keyOf = (table: RemoteTable, row: RemoteRow) =>
-  KEYS[table].map((c) => String(row[c])).join('|');
+  REMOTE_KEYS[table].map((c) => String(row[c])).join('|');
 
 /**
  * An account server in memory, for tests: soft deletes, a server clock for `changed_at`, foreign
@@ -74,6 +65,12 @@ export class MemoryServer {
       if (table === 'people' || table === 'bills') return row.owner_id === userId;
       return owns('bills', server.table('bills').get(String(row.bill_id)));
     };
+    /** Answers later, like a network call, and fails while offline. */
+    const ready = async () => {
+      await Promise.resolve();
+      server.check();
+    };
+    const mine = (path: string) => path.startsWith(`${userId}/`);
     return {
       userId,
       async upsert(table, rows) {
@@ -95,8 +92,7 @@ export class MemoryServer {
         }
       },
       async markDeleted(table, keys: RemoteKey[]) {
-        await Promise.resolve();
-        server.check();
+        await ready();
         for (const key of keys) {
           const k = keyOf(table, key);
           const row = server.table(table).get(k);
@@ -108,8 +104,7 @@ export class MemoryServer {
         }
       },
       async changedSince(table, since, limit) {
-        await Promise.resolve();
-        server.check();
+        await ready();
         return [...server.table(table).values()]
           .filter((r) => owns(table, r))
           .filter((r) => since === null || Date.parse(String(r.changed_at)) > Date.parse(since))
@@ -117,27 +112,23 @@ export class MemoryServer {
           .slice(0, limit);
       },
       async putPhoto(path, bytes, type) {
-        await Promise.resolve();
-        server.check();
-        if (!path.startsWith(`${userId}/`)) throw new RemoteError('rejected', 'not your folder');
+        await ready();
+        if (!mine(path)) throw new RemoteError('rejected', 'not your folder');
         server.photos.set(path, { bytes: bytes.slice(0), type });
       },
       async getPhoto(path) {
-        await Promise.resolve();
-        server.check();
-        if (!path.startsWith(`${userId}/`)) return null;
+        await ready();
+        if (!mine(path)) return null;
         return server.photos.get(path)?.bytes.slice(0) ?? null;
       },
       async removePhotos(paths) {
-        await Promise.resolve();
-        server.check();
-        for (const path of paths) if (path.startsWith(`${userId}/`)) server.photos.delete(path);
+        await ready();
+        for (const path of paths) if (mine(path)) server.photos.delete(path);
       },
       async removeAllPhotos() {
-        await Promise.resolve();
-        server.check();
+        await ready();
         for (const path of [...server.photos.keys()]) {
-          if (path.startsWith(`${userId}/`)) server.photos.delete(path);
+          if (mine(path)) server.photos.delete(path);
         }
         for (const [k, row] of server.table('photos')) {
           if (owns('photos', row)) server.table('photos').delete(k);

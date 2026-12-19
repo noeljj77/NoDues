@@ -51,18 +51,18 @@ const REDIRECT_PATH = '/settings/account';
 const DEBOUNCE_MS = 1500;
 const POLL_MS = 5 * 60_000;
 
-let config: SyncConfig | null = null;
-let state: SyncState = {
-  available: false,
+/** The state of a phone with no account. Photo backup is off until an account turns it on. */
+const SIGNED_OUT = {
   account: null,
   phase: 'idle',
-  pending: 0,
-  refused: 0,
   lastSyncedAt: null,
   backupPhotos: false,
   error: null,
   signInNotice: null,
-};
+} satisfies Partial<SyncState>;
+
+let config: SyncConfig | null = null;
+let state: SyncState = { available: false, pending: 0, refused: 0, ...SIGNED_OUT };
 const listeners = new Set<() => void>();
 
 function update(changes: Partial<SyncState>) {
@@ -116,6 +116,13 @@ let again = false;
 const rerun = () => again;
 
 let timer: ReturnType<typeof setTimeout> | undefined;
+
+/** Lets a sync under way finish and starts no other, so nothing lands after the phone is emptied. */
+async function settleSync() {
+  clearTimeout(timer);
+  await running;
+}
+
 let adopting: Promise<boolean> | null = null;
 
 /** Takes a session from Supabase: a new sign-in adopts this phone's rows into the account. */
@@ -135,10 +142,8 @@ async function onSession(event: string, session: Session | null) {
   adopting ??= (async () => {
     const previous = state.account;
     if (previous) {
-      // Another account's rows never mix with this one's. A sync still running for the old
-      // account finishes first, so nothing it writes is left behind to be adopted.
-      clearTimeout(timer);
-      await running;
+      // Another account's rows never mix with this one's.
+      await settleSync();
       if ((await pendingCount(db)) > 0) {
         // Clearing would lose changes the old account never got: refuse the new one.
         const c = await client();
@@ -155,15 +160,7 @@ async function onSession(event: string, session: Session | null) {
     await adoptLocalRows(db, user.id);
     await syncDb.settings.put({ key: ACCOUNT_KEY, value: account });
     setCurrentOwnerId(user.id);
-    // Settings were cleared with the old account's rows: photo backup starts off again.
-    update({
-      account,
-      phase: 'idle',
-      error: null,
-      signInNotice: null,
-      backupPhotos: false,
-      lastSyncedAt: null,
-    });
+    update({ ...SIGNED_OUT, account });
     return true;
   })().finally(() => (adopting = null));
   if (await adopting) scheduleSync(0);
@@ -323,19 +320,10 @@ export async function signOut({ force = false } = {}): Promise<number> {
   }
   const c = await client();
   await c.auth.signOut({ scope: 'local' });
-  // Let a sync already under way finish, so none of its rows land after the phone is emptied.
-  clearTimeout(timer);
-  await running;
+  await settleSync();
   await clearLocalData(syncDb);
   setCurrentOwnerId(null);
-  update({
-    account: null,
-    phase: 'idle',
-    backupPhotos: false,
-    lastSyncedAt: null,
-    error: null,
-    signInNotice: null,
-  });
+  update(SIGNED_OUT);
   return 0;
 }
 
