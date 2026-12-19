@@ -1,17 +1,17 @@
 # Project status
 
-_Last updated: 18 December 2026_
+_Last updated: 19 December 2026_
 
-| Phase                        | Status                                       |
-| ---------------------------- | -------------------------------------------- |
-| 1. Scaffold                  | Done, waiting for checks on a real iPhone    |
-| 2. Split engine and UPI      | Done                                         |
-| 3. Manual bill flow          | Done, waiting for real-phone UPI checks      |
-| 4. OCR                       | Done, waiting for the iPhone 12 speed check  |
-| 5. Parser and review screen  | Done, waiting for real bill photos           |
-| 6. Polish                    | Done, waiting for VoiceOver and speed checks |
-| 7. Accounts and sync (later) | Next                                         |
-| 8. Showcase                  | Not started                                  |
+| Phase                       | Status                                       |
+| --------------------------- | -------------------------------------------- |
+| 1. Scaffold                 | Done, waiting for checks on a real iPhone    |
+| 2. Split engine and UPI     | Done                                         |
+| 3. Manual bill flow         | Done, waiting for real-phone UPI checks      |
+| 4. OCR                      | Done, waiting for the iPhone 12 speed check  |
+| 5. Parser and review screen | Done, waiting for real bill photos           |
+| 6. Polish                   | Done, waiting for VoiceOver and speed checks |
+| 7. Accounts and sync        | Done, waiting for your Supabase project      |
+| 8. Showcase                 | Next                                         |
 
 ## Phase 1: Scaffold
 
@@ -32,6 +32,28 @@ Acceptance:
 - [ ] Installs to the iPhone Home Screen and opens full screen. Covered by tests for the manifest, icons and meta tags; needs a check on a real iPhone over HTTPS (see the checklist in PWA_SETUP.md).
 - [x] CI runs typecheck, lint and tests on every push.
 - [x] git log shows only noeljj77, and no private tooling files are in the repo.
+
+## Phase 7: Accounts and sync
+
+Built:
+
+- **Database** (`supabase/migrations/`): six tables with the same shapes as the phone (people, bills, lines, people on a bill, assignments, photo details), money as integer paise, soft deletes (`deleted_at`) so other devices learn of them, and a server-set `changed_at` on every write. Row-level security on every table: people and bills belong to their owner, everything else only through a bill you own, and signed-out callers can't reach any table. Backed-up photos go in a private `bill-photos` bucket, one folder per account.
+- **Database tests** (`supabase/tests/database/rls.test.sql`): 56 pgTAP checks that one account can't read, add, change or delete another's bills, lines, people, assignments, photo details or stored photos, and can't move a row into someone else's account.
+- **Outbox**: every change on the phone is queued in the same IndexedDB transaction as the change itself, so nothing is saved without also being queued to send. Bills made offline wait there until the phone is back online.
+- **Sync engine** (`src/sync/engine.ts`): sends queued changes table by table (a refused row is retried alone so it doesn't hold up the rest), fetches what changed since the last time with a 2-minute overlap, never overwrites a change that hasn't been sent, merges duplicate people that two phones made, and backs up photos only when you turn that on. Tested against an in-memory account server.
+- **Account screen** (`/settings/account`): sign in with Google or with a 6-digit code sent by email. Shows sync status (up to date, changes waiting, offline, sign in again), Sync now, the photo backup switch, and Sign out, which warns about unsent changes and photos that aren't backed up. Sync runs after every change, when the phone comes back online and when the app is opened.
+- **Safety**: the app refuses to start if a Supabase secret (service-role) key is in its environment. Signing in on a phone with bills already on it adds them to the account. A different account signing in starts with photo backup off, and is turned away while the first account still has unsent changes. Signing out waits for a sync under way before emptying the phone.
+- **iPhone sync tests** (`tests/e2e-sync/`): two WebKit iPhones against local Supabase in Docker. A bill made offline syncs when the connection comes back and shows up on the second iPhone, and signing out keeps the bill in the account and takes it off the iPhone.
+- CI has two new jobs: the database tests and the sync tests. Docs: DATABASE.md, PRIVACY.md, DEPLOYMENT.md, ARCHITECTURE.md, README and `.env.example`.
+
+Reviews: a security review of the row-level security, storage policies, sign-in and secret-key check found no problems. A code review found three sign-in problems, all fixed with tests: a second account inherited the first one's photo backup setting, signing in to a different account dropped unsent changes, and signing out during a sync could leave rows behind. A cleanup pass batched the database work in sync and removed duplicated table lists.
+
+Checks: typecheck, lint and formatting clean; 296 unit tests, 18 iPhone WebKit tests, 2 iPhone sync tests and 56 database tests pass.
+
+Acceptance:
+
+- [x] RLS tests prove users can't see each other's data (56 pgTAP checks, run in CI).
+- [x] Bills made offline sync when back online (iPhone sync test, run in CI).
 
 ## Phase 6: Polish
 
@@ -141,11 +163,18 @@ Acceptance:
 - **Deleting a friend keeps their record, hidden**, so past bills still show their name. Adding the same name to a new bill brings them back.
 - **A friend's UPI ID is only for your records.** Payments always go to the payer's UPI ID.
 - **A bill settles when everyone with something to pay has paid.** Friends who owe ₹0 aren't waited for.
-- **Backup and restore (.zip with photos) is not built yet.** The brief lists it under privacy; it fits best with Phase 7, where data starts leaving the phone.
+- **Backup and restore (.zip with photos) is not built.** With an account, the account is the backup. Exporting to files (CSV and a .zip) belongs with the brief's later Export feature. PRIVACY.md says so.
 - **Test bills are invented, not real photos**, so the public repo holds no one's real bill. They cover the layouts and damage the brief lists.
 - **On bills that print paise, a bare whole number is not read as money above the items** (table numbers, pincodes), unless the items themselves are in whole rupees.
 - **Reviewing and editing share one screen**: scanned bills open on the same items screen as typed ones, with the photo, notes and total check added.
 - **Status bar style `default`** with light and dark `theme-color`; needs confirming on a real iPhone.
+- **Backed-up photos are stored at `<user id>/<photo id>.jpg`**, not `<bill id>.jpg`, so a deleted photo's path is known without its row (the outbox keeps only keys).
+- **Last push wins for each row.** A change on the phone that hasn't been sent is never overwritten by one fetched from the account.
+- **Signing out empties the phone**; everything synced stays in the account. Sign out warns about unsent changes and photos that aren't backed up.
+- **Email sign-in uses a 6-digit code**, because a Home Screen app on iPhone can't open a magic link.
+- **Photo backup is set per device and is off by default.** Deleting a photo always removes it from the account. Turning backup off removes every photo from the account; other phones keep their own copies.
+- **Duplicate people from two phones** (each phone's "you", or friends with the same name) merge into the record with the smaller id, so every phone picks the same one.
+- **A second account can't sign in while the first has unsent changes**; the Account screen asks you to sign in to the first account again, or to sign out first.
 
 ## Known issues
 
@@ -163,6 +192,16 @@ Acceptance:
 7. Turn on VoiceOver and go through scan, review, people, assign, pay cards and marking paid.
 8. Scan 15 or more real restaurant bills and note which lines needed fixing. Send the photos only if you're happy for them to be public.
 
-## Next: Phase 7
+## Your to-dos for accounts
 
-Accounts and sync: Supabase Auth (email and Google), migrations, row-level security with pgTAP tests, offline outbox sync and optional photo backup. This needs a Supabase project and Google sign-in set up by you.
+Sync stays hidden until these are done; the app works fully without them. DEPLOYMENT.md has the details.
+
+1. Create a Supabase project. Put its URL and anon (publishable) key in `.env.local` and in Vercel as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. Never the service-role key.
+2. In Authentication → Emails, paste `supabase/templates/sign-in-code.html` into the Magic Link and Confirm signup templates.
+3. In Authentication → URL Configuration, set the Site URL to the Vercel URL and add `https://<your-domain>/settings/account` and `http://localhost:5173/settings/account` to the redirect URLs.
+4. Create a Google OAuth web client (the Vercel URL as a JavaScript origin, `https://<ref>.supabase.co/auth/v1/callback` as the redirect URI) and turn on the Google provider in Supabase with its client ID and secret.
+5. Apply the database: `npx supabase login`, `npx supabase link --project-ref <ref>`, then `npx supabase db push`.
+
+## Next: Phase 8
+
+Showcase: README with real screenshots, a demo GIF, a "how the split maths works" section, a v1.0 release, and deployment on Vercel.
