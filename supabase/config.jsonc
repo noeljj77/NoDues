@@ -291,12 +291,12 @@
       "template": {
         "magic_link": {
           "subject": "Your NoDues sign-in code",
-          "content_path": "./supabase/templates/sign-in-code.html"
+          "content_path": "./supabase/templates/sign-in-code.html",
         },
         "confirmation": {
           "subject": "Your NoDues sign-in code",
-          "content_path": "./supabase/templates/sign-in-code.html"
-        }
+          "content_path": "./supabase/templates/sign-in-code.html",
+        },
       },
 
       // Uncomment to customize notification email template
