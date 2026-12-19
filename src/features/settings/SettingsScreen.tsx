@@ -14,6 +14,8 @@ export function SettingsScreen() {
     async () => (await db.people.filter((p) => p.isSelf).first()) ?? null,
     [],
   );
+  // Nothing shows until the details have loaded, so rows don't jump down under a tap.
+  if (self === undefined) return <Screen title="Settings">{null}</Screen>;
 
   return (
     <Screen title="Settings">
@@ -21,9 +23,7 @@ export function SettingsScreen() {
         <h2 id="payment-details" className="px-4 pb-1.5 text-footnote text-label-2 uppercase">
           Your payment details
         </h2>
-        {self !== undefined && (
-          <PayerDetailsForm self={self ?? { name: '', upiId: null }} submitLabel="Save details" />
-        )}
+        <PayerDetailsForm self={self ?? { name: '', upiId: null }} submitLabel="Save details" />
       </section>
       {sync.available && (
         <GroupedList header="Account">
