@@ -21,7 +21,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:db": "supabase test db",
-    "db:start": "supabase start -x studio,imgproxy,vector,logflare,supavisor,edge-runtime,realtime,postgres-meta"
+    "db:start": "supabase start -x studio,imgproxy,vector,logflare,supavisor,edge-runtime,realtime,postgres-meta",
+    "test:e2e:sync": "playwright test -c playwright.sync.config.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

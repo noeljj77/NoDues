@@ -37,6 +37,30 @@ jobs:
       - run: npx supabase db start
       - run: npm run test:db
 
+  sync:
+    name: Sync tests on two iPhones
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:start
+      - name: Point the app at the local database
+        run: |
+          eval "$(npx supabase status -o env)"
+          printf 'VITE_SUPABASE_URL=%s\nVITE_SUPABASE_ANON_KEY=%s\n' "$API_URL" "$PUBLISHABLE_KEY" > .env.localdb
+      - run: npx playwright install --with-deps webkit
+      - run: npm run test:e2e:sync
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: sync-playwright-report
+          path: playwright-report
+          retention-days: 7
+
   e2e:
     name: iPhone WebKit tests
     runs-on: ubuntu-latest
