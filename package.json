@@ -24,6 +24,7 @@
     "db:start": "supabase start -x studio,imgproxy,vector,logflare,supavisor,edge-runtime,realtime,postgres-meta"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "lucide-react": "^1.94.0",

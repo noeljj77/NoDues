@@ -6,6 +6,8 @@ CLAUDE.local.md
 *.claude.*
 .env
 .env.local
+.env.*
+!.env.example
 
 # Dependencies and build output
 node_modules/

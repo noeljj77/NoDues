@@ -4,6 +4,7 @@ import { BillsScreen } from '../features/bills/BillsScreen.tsx';
 import { HistoryScreen } from '../features/history/HistoryScreen.tsx';
 import { FriendsScreen } from '../features/friends/FriendsScreen.tsx';
 import { SettingsScreen } from '../features/settings/SettingsScreen.tsx';
+import { AccountScreen } from '../features/settings/AccountScreen.tsx';
 import { NotFoundScreen } from '../features/NotFoundScreen.tsx';
 import { StartManualBill } from '../features/bill/StartManualBill.tsx';
 import { LinesScreen } from '../features/bill/LinesScreen.tsx';
@@ -43,6 +44,7 @@ const router = createBrowserRouter([
         ],
       },
       { path: 'new/scan', lazy: scanScreen },
+      { path: 'settings/account', element: <AccountScreen /> },
       { path: 'new/manual', element: <StartManualBill /> },
       { path: 'bills/:billId/lines', element: <LinesScreen /> },
       { path: 'bills/:billId/people', element: <PeopleScreen /> },

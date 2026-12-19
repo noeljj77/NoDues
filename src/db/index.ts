@@ -15,3 +15,9 @@ export async function requestPersistentStorage(): Promise<boolean> {
   if (await navigator.storage.persisted()) return true;
   return navigator.storage.persist();
 }
+
+/**
+ * A second connection to the same database that doesn't queue changes to send. Sync writes
+ * rows arriving from the account through it, so they aren't sent straight back.
+ */
+export const syncDb = new NoDuesDB('nodues', { recordChanges: false });
