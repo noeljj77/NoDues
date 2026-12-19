@@ -40,7 +40,7 @@ Items are split by shares (1 each for an equal split, units for a quantity split
 
 - IndexedDB through Dexie holds bills, lines, people, per-bill people, assignments, photos (as blobs) and settings. See [DATABASE.md](DATABASE.md).
 - Screens read from the database with Dexie live queries; the bill being edited will live in a small Zustand store.
-- Accounts and sync (Supabase) come in a later phase. The data model already matches the planned tables.
+- Accounts and sync (`src/sync/`) are optional. IndexedDB stays the source of truth: every write to a synced table is recorded in an `outbox` table in the same transaction (a Dexie middleware), and sync sends those rows to Supabase, then fetches rows other devices changed. Rows from the account are written through a second connection that doesn't record them. Deletes are soft (`deleted_at`) so other devices learn of them. An unsent change on the phone wins over an older one from the account. Supabase loads lazily, only when someone signs in. See [DATABASE.md](DATABASE.md).
 
 ## Offline
 

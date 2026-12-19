@@ -22,6 +22,14 @@ NoDues is a static site: `npm run build` writes everything to `dist/`. It is hos
 
 The service worker updates itself: when a new version is deployed, an open app downloads it in the background and uses it on the next launch.
 
-## Later: Supabase
+## Supabase (accounts and sync)
 
-When accounts and sync arrive, the Supabase URL and anon key go in Vercel's environment variables (see [`.env.example`](.env.example)). The service-role key must never be added to the app's environment.
+Optional: without these variables the app runs with no sign-in.
+
+1. Create a Supabase project. Put its URL and anon (publishable) key in Vercel's environment variables as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see [`.env.example`](.env.example)), and in `.env.local` for development. Never add the service-role or secret key: the app refuses to start with one.
+2. Apply the database: `npx supabase login`, `npx supabase link --project-ref <ref>`, then `npx supabase db push`.
+3. Email sign-in uses a 6-digit code, because a Home Screen app on iPhone can't open a magic link. In Authentication → Emails, paste [`supabase/templates/sign-in-code.html`](supabase/templates/sign-in-code.html) into the Magic Link and Confirm signup templates (it shows `{{ .Token }}`).
+4. In Authentication → URL Configuration, set the Site URL to the Vercel URL and add `https://<your-domain>/settings/account` (and `http://localhost:5173/settings/account`) to the redirect URLs.
+5. Google: create a Web OAuth client in Google Cloud with the Vercel URL as a JavaScript origin and `https://<ref>.supabase.co/auth/v1/callback` as the redirect URI, then turn on the Google provider in Supabase with its client ID and secret.
+
+Local development: `npm run db:start` runs Supabase in Docker on ports 56321–56329, `npm run dev -- --mode localdb` points the app at it (put the local URL and publishable key from `npx supabase status` in `.env.localdb`), and the sign-in emails land in Mailpit at http://127.0.0.1:56324.

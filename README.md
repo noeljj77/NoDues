@@ -23,6 +23,7 @@ Planned for the first release:
 - **Pay cards.** Each friend gets their amount, an itemised breakdown, a UPI QR code, a Pay with UPI link and share text.
 - **Paid tracking and history.** Tick people off as they pay; settled bills move to History.
 - **Works offline, no account.** Everything is stored on your phone.
+- **Optional sync.** Sign in with Google or an emailed code to keep bills and friends on all your devices. Bill photos stay on the phone unless you turn on photo backup.
 
 ## Your money and privacy
 
