@@ -1,7 +1,14 @@
 import type { LineKind, Paise } from '../domain/types.ts';
 import { unionBoxes } from '../lib/bbox.ts';
-import { hasDate, roleOf, type LineRole } from './keywords.ts';
-import { isQuantity, readNumber, type BillNumber } from './numbers.ts';
+import {
+  hasDate,
+  hasDishWord,
+  normalizeWord,
+  readDate,
+  roleOf,
+  type LineRole,
+} from './keywords.ts';
+import { isDecimalQuantity, isQuantity, readNumber, type BillNumber } from './numbers.ts';
 import type { LineFlag, ParsedBill, ParsedLine, ReadLine } from './types.ts';
 
 /** Below this, a word or number is marked as worth checking. */
@@ -120,9 +127,9 @@ interface ItemNumbers {
  * Works out quantity, rate and amount from an item line's numbers. Handles "2 220.00 440.00",
  * "2 440.00", "220.00 440.00", "440.00", "3 x 150.00 450.00" and a quantity before the name
  * ("4 Aloo Paratha 280"). When the numbers don't agree, the printed amount wins and the line
- * is flagged rather than guessed at.
+ * is flagged rather than guessed at. `rateFirst` is for bills whose rate comes before the quantity.
  */
-function itemNumbers(row: Row, amount: BillNumber): ItemNumbers {
+function itemNumbers(row: Row, amount: BillNumber, rateFirst: boolean): ItemNumbers {
   let head = row.head;
   let tail = row.tail;
   const xAt = tail.findIndex((token) => token.separator);
@@ -176,11 +183,25 @@ function itemNumbers(row: Row, amount: BillNumber): ItemNumbers {
     }
   } else if (numbers.length === 3) {
     const [q, r] = numbers;
-    if (q && isQuantity(q)) qty = q.paise / 100;
-    unit = r?.paise ?? null;
+    const swapped =
+      q &&
+      r &&
+      isQuantity(r) &&
+      (q.paise / 100) * r.paise === amount.paise &&
+      (rateFirst || !isQuantity(q) || (q.paise > 9_900 && r.paise <= 9_900));
+    if (swapped) {
+      qty = r.paise / 100;
+      unit = q.paise;
+    } else {
+      if (q && isQuantity(q)) qty = q.paise / 100;
+      unit = r?.paise ?? null;
+    }
   } else if (numbers.length === 2) {
     const [n1] = numbers;
-    if (n1 && isQuantity(n1) && n1.paise !== amount.paise) qty = n1.paise / 100;
+    // "2.00 440.00" is 2 at ₹220, not 220 at ₹2: a quantity is smaller than the price it gives.
+    const decimalQty =
+      n1 && isDecimalQuantity(n1) && n1.paise < amount.paise / (n1.paise / 100) ? n1 : null;
+    if (n1 && (decimalQty || isQuantity(n1)) && n1.paise !== amount.paise) qty = n1.paise / 100;
     else unit = n1?.paise ?? null;
   }
 
@@ -198,7 +219,7 @@ function itemNumbers(row: Row, amount: BillNumber): ItemNumbers {
   return { qty, unitPaise: unit, amountPaise: amount.paise, math, unreadable, name, numbers: used };
 }
 
-function lineFrom(row: Row, kind: LineKind, amount: BillNumber): ParsedLine {
+function lineFrom(row: Row, kind: LineKind, amount: BillNumber, rateFirst = false): ParsedLine {
   const flags: LineFlag[] = [];
   let qty = 1;
   let unitPaise: Paise | null = null;
@@ -207,7 +228,7 @@ function lineFrom(row: Row, kind: LineKind, amount: BillNumber): ParsedLine {
   let numberTokens: Token[];
 
   if (kind === 'item') {
-    const numbers = itemNumbers(row, amount);
+    const numbers = itemNumbers(row, amount, rateFirst);
     ({ qty, unitPaise, amountPaise } = numbers);
     nameTokens = numbers.name;
     numberTokens = numbers.numbers;
@@ -281,7 +302,41 @@ function joinWrapped(rows: Row[], decimalBill: boolean): Row[] {
   return joined;
 }
 
-const chargeKinds = new Set<LineRole>(['tax', 'service', 'discount', 'roundoff', 'other']);
+/** True when the line ends in a quantity, a rate and an amount that multiply out, as only items do. */
+function looksPriced(row: Row): boolean {
+  const [a, b, amount, ...more] = numbersOf(row.tail.slice(-3));
+  if (!a || !b || !amount || more.length > 0) return false;
+  const multiplies = (qty: BillNumber, rate: BillNumber) =>
+    (isQuantity(qty) || isDecimalQuantity(qty)) && (qty.paise / 100) * rate.paise === amount.paise;
+  return multiplies(a, b) || multiplies(b, a);
+}
+
+/** Takes off the serial numbers some bills print before each item: "1", "2.", "3)". */
+function dropSerials(rows: Row[]): Row[] {
+  const serialOf = (row: Row) => {
+    const match = /^(\d{1,2})([.)]?)$/.exec(row.head[0]?.text ?? '');
+    return match && row.head.length > 1 && row.tail.length > 0
+      ? { row, n: Number(match[1]), marked: match[2] !== '' }
+      : null;
+  };
+  const serials = rows.flatMap((row) => serialOf(row) ?? []);
+  const inOrder = serials.length >= 2 && serials.every(({ n }, i) => n === i + 1);
+  const headed = rows.some(
+    (row) =>
+      row.role === 'columns' &&
+      /^(?:sl|sno|sr|srno|slno|no)$/.test(normalizeWord(row.head[0]?.text ?? '')),
+  );
+  if (!inOrder || !(headed || serials.length >= 3 || serials.every((s) => s.marked))) return rows;
+  const numbered = new Set(serials.map((s) => s.row));
+  return rows.map((row) => {
+    if (!numbered.has(row)) return row;
+    const head = row.head.slice(1);
+    return { ...row, head, role: roleOf(head.map((token) => token.text)) };
+  });
+}
+
+const chargeKinds = ['tax', 'service', 'discount', 'roundoff', 'other'] as const;
+const chargeKind = (role: LineRole | null) => chargeKinds.find((kind) => kind === role);
 
 /**
  * Turns the lines the bill reader found into a bill: items, charges, and the printed totals.
@@ -294,30 +349,61 @@ export function parseBill(lines: readonly ReadLine[]): ParsedBill {
     .flatMap((row) => numbersOf(row.tail))
     .filter((n) => n.decimals).length;
   const decimalBill = decimalNumbers >= 3;
-  rows = joinWrapped(rows, decimalBill);
+  rows = dropSerials(joinWrapped(rows, decimalBill));
+  const columns = rows
+    .find((row) => row.role === 'columns')
+    ?.head.map((t) => normalizeWord(t.text));
+  const columnAt = (names: string[]) => columns?.findIndex((word) => names.includes(word)) ?? -1;
+  const rateAt = columnAt(['rate', 'price']);
+  const rateFirst = rateAt !== -1 && rateAt < columnAt(['qty', 'quantity']);
 
   let restaurant: string | null = null;
   let zone: 'head' | 'items' | 'charges' | 'after-total' = 'head';
   let printedSubtotalPaise: Paise | null = null;
   let printedTotalPaise: Paise | null = null;
   const parsed: ParsedLine[] = [];
+  // Charges printed below a total: part of the bill only if that total turns out not to be the last.
+  let late: ParsedLine[] = [];
+  const parsedPaise = () => parsed.reduce((sum, line) => sum + line.amountPaise, 0);
+  let billedOn: string | null = null;
   // Whether the first item's amount had paise. Some bills print items in whole rupees and
   // only the taxes with paise, so whole numbers are refused only above the items, or when
   // the items themselves have paise.
   let itemPaise: boolean | null = null;
 
-  rows.forEach((row, index) => {
+  rows.forEach((read, index) => {
+    let row = read;
     if (row.role === 'columns') {
       if (zone === 'head') zone = 'items';
       return;
     }
-    if (row.role === 'noise' || row.date) return;
+    if (row.date) {
+      billedOn ??= readDate(row.lines.map((line) => line.text).join(' '));
+      return;
+    }
+    // A dish can have a keyword in its name: "Vat 69 Whisky 1 450.00 450.00".
+    const beforeTotal = zone !== 'after-total' && printedSubtotalPaise === null;
+    const priced = beforeTotal && looksPriced(row);
+    const dish = beforeTotal && hasDishWord(row.head.map((token) => token.text));
+    if (row.role !== null && dish && priced) row = { ...row, role: null };
+    if (row.role === 'noise') {
+      if (!dish || zone !== 'items' || !decimalBill || !amountOf(row, true)) return;
+      row = { ...row, role: null };
+    }
     // Above the items a lone whole number is a pincode or table number; "Lassi 3 180" is not.
     const loneNumber = numbersOf(row.tail).length < 2;
-    const amount = amountOf(
-      row,
-      decimalBill && (zone === 'head' ? loneNumber : itemPaise !== false),
-    );
+    const paiseOnly = decimalBill && (zone === 'head' ? loneNumber : itemPaise !== false);
+    let amount = amountOf(row, paiseOnly);
+    if (!amount && (row.role === 'total' || row.role === 'subtotal')) {
+      // Totals are often rounded to whole rupees. One near the lines' sum isn't a count of items.
+      const whole = amountOf(row, false);
+      const sum = parsedPaise();
+      if (whole && whole.paise * 2 >= sum && whole.paise <= sum * 2) amount = whole;
+    }
+    // "RO" on its own can be water; a round-off is only ever a few rupees.
+    if (row.role === 'roundoff' && dish && amount && Math.abs(amount.paise) >= 500) {
+      row = { ...row, role: null };
+    }
 
     if (!amount) {
       const letters = row.head
@@ -344,6 +430,11 @@ export function parseBill(lines: readonly ReadLine[]): ParsedBill {
       if (!hasItems) return;
       if (row.role === 'subtotal') printedSubtotalPaise = amount.paise;
       else {
+        if (late.length > 0 && amount.paise !== printedTotalPaise) {
+          printedSubtotalPaise = printedTotalPaise;
+          parsed.push(...late);
+        }
+        late = [];
         printedTotalPaise = amount.paise;
         zone = 'after-total';
         return;
@@ -351,25 +442,38 @@ export function parseBill(lines: readonly ReadLine[]): ParsedBill {
       zone = 'charges';
       return;
     }
-    if (row.role !== null && chargeKinds.has(row.role)) {
-      if (!hasItems && row.role !== 'other') return;
+    const charge = chargeKind(row.role);
+    if (charge) {
+      if (!hasItems && charge !== 'other') return;
       if (zone === 'after-total') {
-        // Charges after a total mean that total was a subtotal; the real one comes later.
-        printedSubtotalPaise = printedTotalPaise;
-        printedTotalPaise = null;
+        late.push(lineFrom(row, charge, amount));
+        return;
       }
       zone = 'charges';
-      parsed.push(lineFrom(row, row.role, amount));
+      parsed.push(lineFrom(row, charge, amount));
       return;
     }
     if (zone === 'head' || zone === 'items') {
       zone = 'items';
       itemPaise ??= amount.decimals;
-      parsed.push(lineFrom(row, 'item', amount));
+      parsed.push(lineFrom(row, 'item', amount, rateFirst));
+    } else if (zone === 'charges' && priced) {
+      parsed.push(lineFrom(row, 'item', amount, rateFirst));
     } else if (zone === 'charges') {
       parsed.push(lineFrom(row, 'other', amount));
     }
   });
 
-  return { restaurant, lines: parsed, printedSubtotalPaise, printedTotalPaise };
+  // Charges below the last total are usually a tax summary, already counted above. New kinds of
+  // charge mean the total was a subtotal, with no grand total printed.
+  const extra = late.filter(
+    (line) => line.amountPaise !== 0 && !parsed.some((p) => p.kind === line.kind),
+  );
+  if (extra.length > 0) {
+    parsed.push(...extra);
+    printedSubtotalPaise = printedTotalPaise;
+    printedTotalPaise = null;
+  }
+
+  return { restaurant, lines: parsed, billedOn, printedSubtotalPaise, printedTotalPaise };
 }

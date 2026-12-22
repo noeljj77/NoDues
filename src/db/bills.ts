@@ -106,15 +106,27 @@ export async function createDraftBill(db: NoDuesDB, billedAt = new Date()): Prom
  * Starts a draft bill from a scanned photo, what the reader found on it, and the lines,
  * restaurant and printed total the parser made of that.
  */
+/**
+ * When the meal was, from the date printed on the bill. A date in the future or over a year old
+ * is more likely misread, so the scan's own time is used instead.
+ */
+function mealTime(billedOn: string | null, scannedAt: Date): Date {
+  if (billedOn === null) return scannedAt;
+  const noon = new Date(`${billedOn}T12:00:00`);
+  const daysAgo = Math.round((scannedAt.getTime() - noon.getTime()) / 86_400_000);
+  if (noon.toDateString() === scannedAt.toDateString()) return scannedAt;
+  return noon < scannedAt && daysAgo <= 366 ? noon : scannedAt;
+}
+
 export async function createScannedBill(
   db: NoDuesDB,
   photo: { blob: Blob; width: number; height: number },
   ocr: OcrResult,
   parsed: ParsedBill,
-  billedAt = new Date(),
+  scannedAt = new Date(),
 ): Promise<Id> {
   const bytes = await photo.blob.arrayBuffer();
-  const billId = await createDraftBill(db, billedAt);
+  const billId = await createDraftBill(db, mealTime(parsed.billedOn, scannedAt));
   const photoId = newId();
   await db.transaction('rw', db.bills, db.photos, db.billLines, async () => {
     await db.photos.add({

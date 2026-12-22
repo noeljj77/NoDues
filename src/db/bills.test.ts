@@ -150,7 +150,13 @@ describe('bills', () => {
       db,
       { blob: new Blob(['jpeg']), width: 1200, height: 1600 },
       { engine: 'paddle', lines: [], angle: -4, width: 1200, height: 1600, ms: 2100 },
-      { restaurant: null, lines: [], printedSubtotalPaise: null, printedTotalPaise: null },
+      {
+        restaurant: null,
+        lines: [],
+        billedOn: null,
+        printedSubtotalPaise: null,
+        printedTotalPaise: null,
+      },
     );
     expect((await listOpenBills(db)).map((s) => s.bill.id)).toEqual([scanned]);
     expect(await purgeEmptyDrafts(db)).toBe(0);
@@ -164,6 +170,30 @@ describe('bills', () => {
     expect(await db.photos.count()).toBe(0);
   });
 
+  it('use the date printed on a scanned bill, unless it cannot be right', async () => {
+    const now = new Date('2026-12-22T21:00:00');
+    const dayFor = async (billedOn: string | null) => {
+      const id = await createScannedBill(
+        db,
+        { blob: new Blob(['jpeg']), width: 1200, height: 1600 },
+        { engine: 'paddle', lines: [], angle: 0, width: 1200, height: 1600, ms: 2100 },
+        {
+          restaurant: null,
+          lines: [],
+          billedOn,
+          printedSubtotalPaise: null,
+          printedTotalPaise: null,
+        },
+        now,
+      );
+      return new Date((await load(id)).bill.billedAt).toDateString();
+    };
+    expect(await dayFor('2026-12-18')).toBe('Fri Dec 18 2026');
+    expect(await dayFor('2027-12-18')).toBe(now.toDateString());
+    expect(await dayFor('2016-12-18')).toBe(now.toDateString());
+    expect(await dayFor(null)).toBe(now.toDateString());
+  });
+
   it('save what was read off a scanned bill as its lines', async () => {
     const box = { x: 0.1, y: 0.3, w: 0.8, h: 0.02 };
     const scanned = await createScannedBill(
@@ -172,6 +202,7 @@ describe('bills', () => {
       { engine: 'paddle', lines: [], angle: 0, width: 1200, height: 1600, ms: 2100 },
       {
         restaurant: 'Hotel Annapurna',
+        billedOn: null,
         printedSubtotalPaise: 44000,
         printedTotalPaise: 46200,
         lines: [

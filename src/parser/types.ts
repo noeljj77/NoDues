@@ -47,6 +47,8 @@ export interface ParsedBill {
   /** The name at the top of the bill, if there was one. */
   restaurant: string | null;
   lines: ParsedLine[];
+  /** The date printed on the bill, as yyyy-mm-dd. */
+  billedOn: string | null;
   printedSubtotalPaise: Paise | null;
   /** The grand total printed on the bill, to check the lines against. */
   printedTotalPaise: Paise | null;

@@ -36,6 +36,10 @@ const dash = /[-−–—]/;
 export function readNumber(token: string): BillNumber | null {
   let text = token.replace(currency, '');
   if (text === '' || text.endsWith('%')) return null;
+  // "700/-" is how many bills write ₹700.
+  text = text.replace(/\/[-=]?$/, '');
+  // A quantity with three decimals: "2.000".
+  text = text.replace(/^(\d{1,3})\.000$/, '$1.00');
 
   let negative = false;
   if (dash.test(text[0] ?? '')) {
@@ -85,6 +89,11 @@ export function readNumber(token: string): BillNumber | null {
     grouped,
     fixed,
   };
+}
+
+/** A quantity some bills print with decimals: "2.00". Only its place on the line tells it from money. */
+export function isDecimalQuantity(n: BillNumber): boolean {
+  return n.decimals && !n.grouped && n.paise >= 100 && n.paise <= 9_900 && n.paise % 100 === 0;
 }
 
 /** A small whole number that could be a quantity: "2", not "2.00" or "1,000". */

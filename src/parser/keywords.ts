@@ -166,6 +166,34 @@ const rules = phrases.map(([role, list]) => ({
   phrases: list.map((phrase) => phrase.split(' ')),
 }));
 
+/** Words that go with a charge or a total without making it a dish: "VAT 20% on Liquor". */
+const fillerWords =
+  'charge charges fee fees tax taxes on at of for and & rs inr no amt amount value total food liquor bar beverage beverages kitchen incl inclusive included extra';
+const chargeWords = new Set([
+  ...fillerWords.split(' '),
+  ...phrases.flatMap(([, list]) => list.flatMap((phrase) => phrase.split(' '))),
+]);
+
+/** Dishes and drinks that contain a keyword: "RO Water" is not a round-off. */
+const dishes = [
+  'ro water',
+  'bone less',
+  'less sugar',
+  'less sweet',
+  'less spicy',
+  'less oil',
+  'less ice',
+  'welcome drink',
+  'date shake',
+].map((dish) => dish.split(' '));
+
+/** True when the line has a word no charge, total or footer line would have: "Tip Top Ice Cream". */
+export function hasDishWord(words: readonly string[]): boolean {
+  return words
+    .map(normalizeWord)
+    .some((word) => word.length > 1 && ![...chargeWords].some((k) => wordMatches(word, k, true)));
+}
+
 const columnWords = new Set([
   'item',
   'items',
@@ -203,6 +231,7 @@ export function roleOf(words: readonly string[]): LineRole | null {
   const normal = words.map(normalizeWord).filter((word) => word !== '');
   if (normal.length === 0) return null;
   if (normal.length >= 2 && normal.every((word) => columnWords.has(word))) return 'columns';
+  if (dishes.some((dish) => hasPhrase(normal, dish, false))) return null;
   for (const { role, fuzzy, phrases: list } of rules) {
     if (list.some((phrase) => hasPhrase(normal, phrase, fuzzy))) return role;
   }
@@ -212,6 +241,22 @@ export function roleOf(words: readonly string[]): LineRole | null {
 const datePattern = /\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{1,2}:\d{2}\b/;
 const monthPattern =
   /\b\d{1,2}[ -](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[ -]\d{2,4}\b/i;
+
+const months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+
+/** The date on a line as yyyy-mm-dd, read day first as Indian bills print it, or null. */
+export function readDate(text: string): string | null {
+  const numeric = /\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})\b/.exec(text);
+  const named = /\b(\d{1,2})[ -]([a-z]{3})[a-z]*[ -,]+(\d{4}|\d{2})\b/i.exec(text);
+  const [, d, m, y] = numeric ?? named ?? [];
+  if (!d || !m || !y) return null;
+  const day = Number(d);
+  const month = numeric ? Number(m) : months.indexOf(m.toLowerCase()) + 1;
+  const year = Number(y) + (y.length === 2 ? 2000 : 0);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (month < 1 || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return date.toISOString().slice(0, 10);
+}
 
 /** True for a line with a date or a time on it, which is never money. */
 export function hasDate(text: string): boolean {

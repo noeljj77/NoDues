@@ -214,6 +214,7 @@ describe('parseBill', () => {
     expect(parseBill([])).toEqual({
       restaurant: null,
       lines: [],
+      billedOn: null,
       printedSubtotalPaise: null,
       printedTotalPaise: null,
     });
@@ -231,5 +232,130 @@ describe('parseBill', () => {
         }
       }),
     );
+  });
+});
+
+describe('awkward bills', () => {
+  const bill = (...lines: string[]) => parseBill(read(['Spice Hut', ...lines].join('\n')));
+  const columns = 'Item Qty Rate Amount';
+  const dal = 'Dal 1 260.00 260.00';
+  const brief = (parsed: ReturnType<typeof parseBill>) =>
+    parsed.lines.map((l) => [l.kind, l.name, l.qty, l.amountPaise]);
+
+  it.each([
+    'RO Water',
+    'Welcome Drink',
+    'Bone Less Chicken',
+    'Vat 69 Whisky',
+    'Date Shake',
+    'Less Sugar Tea',
+    'Container Biryani',
+    'Card Board Pizza',
+    'Cover Charge Mocktail',
+    'Service Dosa',
+    'Tip Top Ice Cream',
+    'Special Offer Thali',
+    'Order Of Fries',
+    'Cash Nut Curry',
+    'Mobile Momos',
+  ])('reads %s as a dish', (dish) => {
+    for (const first of [`${dish} 2 100.00 200.00`, `${dish} 2.00 100.00 200.00`]) {
+      const parsed = bill(columns, first, dal, 'Naan 3 60.00 180.00', 'Grand Total 640.00');
+      expect(brief(parsed)).toEqual([
+        ['item', dish, 2, 20000],
+        ['item', 'Dal', 1, 26000],
+        ['item', 'Naan', 3, 18000],
+      ]);
+      expect(parsed.printedTotalPaise).toBe(64000);
+    }
+  });
+
+  it('reads common keyword dishes with only an amount', () => {
+    const parsed = bill(dal, 'RO Water 20.00', 'Welcome Drink 120.00', 'Boneless Tikka 300.00');
+    expect(parsed.lines.map((l) => l.kind)).toEqual(['item', 'item', 'item', 'item']);
+  });
+
+  it('still reads real charges as charges', () => {
+    const parsed = bill(
+      dal,
+      'Packing Charges 2 10.00 20.00',
+      'VAT 20% on Liquor 40.00',
+      'Less Discount 10.00',
+      'R/O -0.50',
+      'Total 309.50',
+    );
+    expect(parsed.lines.map((l) => l.kind)).toEqual([
+      'item',
+      'other',
+      'tax',
+      'discount',
+      'roundoff',
+    ]);
+  });
+
+  it('does not count a tax summary below the total twice', () => {
+    const parsed = bill(
+      dal,
+      'CGST 2.5% 6.50',
+      'SGST 2.5% 6.50',
+      'Grand Total 273.00',
+      'CGST 2.5% 260.00 6.50',
+      'SGST 2.5% 260.00 6.50',
+    );
+    expect(parsed.lines).toHaveLength(3);
+    expect(parsed.printedTotalPaise).toBe(27300);
+  });
+
+  it('keeps charges between a total and the grand total', () => {
+    const parsed = bill(dal, 'GST 13.00', 'Total 273.00', 'Tip 20.00', 'Grand Total 293.00');
+    expect(parsed.lines.map((l) => l.kind)).toEqual(['item', 'tax', 'other']);
+    expect(parsed).toMatchObject({ printedSubtotalPaise: 27300, printedTotalPaise: 29300 });
+  });
+
+  it.each(['Grand Total 700', 'Grand Total Rs. 700', 'Net Amount 700/-', 'Total ₹700'])(
+    'reads the whole-rupee total in "%s"',
+    (total) => {
+      const parsed = bill('Dal 2 220.00 440.00', dal, total);
+      expect(parsed.printedTotalPaise).toBe(70000);
+    },
+  );
+
+  it('does not take a count of items for the total', () => {
+    expect(bill('Dal 2 220.00 440.00', dal, 'Total 3').printedTotalPaise).toBeNull();
+  });
+
+  it('reads quantities printed with decimals', () => {
+    expect(brief(bill('Tikka 2.00 440.00', 'Coke 1.00 90.00', 'Naan 3.000 60.00 180.00'))).toEqual([
+      ['item', 'Tikka', 2, 44000],
+      ['item', 'Coke', 1, 9000],
+      ['item', 'Naan', 3, 18000],
+    ]);
+  });
+
+  it('reads a rate printed before the quantity', () => {
+    const want = [
+      ['item', 'Tikka', 2, 44000],
+      ['item', 'Roti', 20, 20000],
+    ];
+    expect(brief(bill('Tikka 220.00 2 440.00', 'Roti 10.00 20 200.00'))).toEqual(want);
+    expect(brief(bill('Item Rate Qty Amount', 'Tikka 220 2 440', 'Roti 10 20 200'))).toEqual(want);
+  });
+
+  it('leaves serial numbers out of names', () => {
+    const names = (parsed: ReturnType<typeof parseBill>) => parsed.lines.map((l) => l.name);
+    expect(
+      names(bill('Sl Item Qty Rate Amount', '1 Tikka 2 220.00 440.00', '2 Naan 3 60.00 180.00')),
+    ).toEqual(['Tikka', 'Naan']);
+    expect(names(bill('1. Tikka 2 220.00 440.00', '2. Naan 3 60.00 180.00'))).toEqual([
+      'Tikka',
+      'Naan',
+    ]);
+  });
+
+  it('reads the printed date, day first', () => {
+    expect(bill('Date: 05/12/2026 20:14', dal).billedOn).toBe('2026-12-05');
+    expect(bill('5 Dec 26 8:14 pm', dal).billedOn).toBe('2026-12-05');
+    expect(bill('Date: 31/02/2026', dal).billedOn).toBeNull();
+    expect(bill(dal).billedOn).toBeNull();
   });
 });
