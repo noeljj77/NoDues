@@ -68,3 +68,17 @@ test.describe('app shell on iPhone', () => {
     await expect(privacy).toContainText('never asks for your UPI PIN');
   });
 });
+
+test.describe('when a screen fails to load', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  test('says the bills are safe and offers to reload', async ({ page }) => {
+    await page.route(/ScanScreen-.*\.js/, (route) => route.abort());
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Scan a bill' }).click();
+    await expect(page.getByRole('heading', { name: 'This screen didn’t open' })).toBeVisible();
+    await page.unroute(/ScanScreen-.*\.js/);
+    await page.getByRole('button', { name: 'Reload NoDues' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Scan a bill' })).toBeVisible();
+  });
+});

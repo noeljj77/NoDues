@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App.tsx';
+import { db, requestPersistentStorage } from './db/index.ts';
 import './styles/index.css';
 import { readSyncConfig } from './sync/config.ts';
 import { startSync } from './sync/controller.ts';
@@ -18,3 +19,6 @@ createRoot(root).render(
 );
 
 void startSync(import.meta.env);
+
+// Once there are bills to lose, ask the browser to keep them.
+void db.bills.count().then((bills) => bills > 0 && requestPersistentStorage());

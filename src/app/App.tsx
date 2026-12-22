@@ -5,6 +5,7 @@ import { HistoryScreen } from '../features/history/HistoryScreen.tsx';
 import { FriendsScreen } from '../features/friends/FriendsScreen.tsx';
 import { SettingsScreen } from '../features/settings/SettingsScreen.tsx';
 import { AccountScreen } from '../features/settings/AccountScreen.tsx';
+import { ErrorScreen } from '../features/ErrorScreen.tsx';
 import { NotFoundScreen } from '../features/NotFoundScreen.tsx';
 import { StartManualBill } from '../features/bill/StartManualBill.tsx';
 import { LinesScreen } from '../features/bill/LinesScreen.tsx';
@@ -33,6 +34,7 @@ function Root() {
 const router = createBrowserRouter([
   {
     element: <Root />,
+    errorElement: <ErrorScreen />,
     children: [
       {
         element: <AppShell />,
