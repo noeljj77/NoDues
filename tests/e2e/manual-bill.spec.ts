@@ -239,3 +239,60 @@ test('adding someone to a settled bill opens it again', async ({ page }) => {
     '₹50.00 more than their share.',
   );
 });
+
+test('an unfinished bill can be deleted, and brought back', async ({ page }) => {
+  await page.goto('/new/manual');
+  await addItem(page, 1, 'Chai', '20');
+  await page.getByRole('button', { name: 'Delete bill' }).click();
+  await expect(page.getByText('No bills yet')).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('link', { name: /Not finished/ }).click();
+  await expect(page.getByLabel('Name of item 1')).toHaveValue('Chai');
+});
+
+test('the QR code can be sent as a picture', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.canShare = () => true;
+    navigator.share = async ({ files, text } = {}) => {
+      const image = await createImageBitmap(files?.[0] as File);
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      Object.assign(window, {
+        shared: { text, width: image.width, height: image.height, data: Array.from(data) },
+      });
+    };
+  });
+  await page.goto('/settings');
+  await page.getByLabel('Name').fill('Noel');
+  await page.getByLabel('UPI ID').fill('noel@okaxis');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
+  await page.goto('/new/manual');
+  await addItem(page, 1, 'Pizza', '300');
+  await page.getByRole('button', { name: 'Add people' }).click();
+  await page.getByLabel('Friend’s name').fill('Asha');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('list', { name: 'People on this bill' })).toContainText('Asha');
+  await page.getByRole('button', { name: 'Assign items' }).click();
+  await give(page, 'Asha', ['Pizza']);
+  await page.getByRole('button', { name: 'See amounts' }).click();
+  await page.getByRole('button', { name: 'Share QR code with Asha' }).click();
+  interface Shared {
+    text: string;
+    width: number;
+    height: number;
+    data: number[];
+  }
+  const handle = await page.waitForFunction(
+    () => (window as unknown as { shared?: Shared }).shared,
+  );
+  const shared = (await handle.jsonValue()) as Shared;
+  expect(jsQR(new Uint8ClampedArray(shared.data), shared.width, shared.height)?.data).toContain(
+    'pa=noel@okaxis&pn=Noel&am=300.00',
+  );
+  expect(shared.text).toContain('₹300.00');
+});

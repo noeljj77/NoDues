@@ -385,17 +385,52 @@ export async function restorePerson(db: NoDuesDB, removed: RemovedPerson): Promi
   });
 }
 
-/** Replaces an item's assignments with an earlier set, to undo a change. */
+/**
+ * Puts back people taken off an item, to undo that. Anyone given the item since keeps it, and
+ * anyone no longer on the bill stays off.
+ */
 export async function restoreLineAssignments(
   db: NoDuesDB,
   billId: Id,
   lineId: Id,
-  assignments: readonly AssignmentRecord[],
+  removed: readonly AssignmentRecord[],
 ): Promise<void> {
   await db.transaction('rw', [...editTables(db), db.settings], async () => {
-    await db.assignments.where('lineId').equals(lineId).delete();
-    await db.assignments.bulkPut(assignments.map((a) => ({ ...a, billId, lineId })));
+    if (!(await db.billLines.get(lineId))) return;
+    const people = await db.billPeople.where('billId').equals(billId).toArray();
+    const onBill = new Set(people.map((bp) => bp.personId));
+    const now = await db.assignments.where('lineId').equals(lineId).toArray();
+    const hasIt = new Set(now.map((a) => a.personId));
+    await db.assignments.bulkPut(
+      removed.filter((a) => onBill.has(a.personId) && !hasIt.has(a.personId)),
+    );
     await touch(db, billId);
+  });
+}
+
+/**
+ * Gives an item to these people, or takes it off them if they all have it. Goes by what is
+ * stored, so quick taps each count. Returns the assignments taken off.
+ */
+export async function toggleAssignees(
+  db: NoDuesDB,
+  billId: Id,
+  lineId: Id,
+  personIds: readonly Id[],
+): Promise<AssignmentRecord[]> {
+  return db.transaction('rw', [...editTables(db), db.settings], async () => {
+    const keys = personIds.map((personId): [Id, Id] => [lineId, personId]);
+    const had = (await db.assignments.bulkGet(keys)).filter((a) => a !== undefined);
+    if (had.length === personIds.length) {
+      await db.assignments.bulkDelete(keys);
+      await touch(db, billId);
+      return had;
+    }
+    await db.assignments.bulkPut(
+      personIds.map((personId) => ({ billId, lineId, personId, shares: 1 })),
+    );
+    await touch(db, billId);
+    return [];
   });
 }
 

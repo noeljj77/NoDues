@@ -5,6 +5,7 @@ import { db } from '../../db/index.ts';
 import { savedFriends } from '../../db/bills.ts';
 import { FriendNameTaken, forgetFriend, rememberFriend, updateFriend } from '../../db/friends.ts';
 import type { PersonRecord } from '../../db/schema.ts';
+import { useSyncState } from '../../sync/controller.ts';
 import { upiIdProblemMessage, validateUpiId } from '../../upi/vpa.ts';
 import { Avatar } from '../../ui/Avatar.tsx';
 import { EmptyState } from '../../ui/EmptyState.tsx';
@@ -15,6 +16,7 @@ import { buttonClass } from '../../ui/button.ts';
 
 export function FriendsScreen() {
   const friends = useLiveQuery(() => savedFriends(db), []);
+  const { account } = useSyncState();
   const [editing, setEditing] = useState<PersonRecord | null>(null);
   const { offerUndo, toast } = useUndo({ floating: true });
 
@@ -37,7 +39,8 @@ export function FriendsScreen() {
   return (
     <Screen title="Friends">
       <p className="-mt-1 mb-4 px-4 text-subhead text-label-2">
-        Saved from your bills. Only you can see them, and they stay on this phone.
+        Saved from your bills. Only you can see them, and they{' '}
+        {account ? 'are kept on this phone and in your account.' : 'stay on this phone.'}
       </p>
       <ul
         aria-label="Saved friends"
@@ -138,6 +141,7 @@ function FriendForm({ friend, onSaved, onRemove }: FriendFormProps) {
           <input
             id={`${id}-name`}
             value={name}
+            maxLength={100}
             onChange={(e) => {
               setName(e.target.value);
               setNameTaken(null);
@@ -157,6 +161,7 @@ function FriendForm({ friend, onSaved, onRemove }: FriendFormProps) {
           <input
             id={`${id}-upi`}
             value={upiId}
+            maxLength={200}
             onChange={(e) => {
               setUpiId(e.target.value);
             }}

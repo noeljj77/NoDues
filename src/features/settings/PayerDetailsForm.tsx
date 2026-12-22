@@ -43,6 +43,7 @@ export function PayerDetailsForm({ self, submitLabel, onSaved }: PayerDetailsFor
           <input
             id={`${id}-name`}
             value={name}
+            maxLength={100}
             onChange={(e) => {
               setName(e.target.value);
               setSaved(false);
@@ -63,6 +64,7 @@ export function PayerDetailsForm({ self, submitLabel, onSaved }: PayerDetailsFor
           <input
             id={`${id}-upi`}
             value={upiId}
+            maxLength={200}
             onChange={(e) => {
               setUpiId(e.target.value);
               setSaved(false);

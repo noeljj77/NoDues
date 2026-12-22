@@ -28,6 +28,7 @@ import {
   setBillStatus,
   setLineAssignees,
   setShares,
+  toggleAssignees,
   toSplitInput,
   updateSelf,
   type DraftLine,
@@ -432,6 +433,35 @@ describe('people on a bill', () => {
     expect((await load(billId)).assignments).toEqual([]);
     await restoreLineAssignments(db, billId, tea.id, before);
     expect((await load(billId)).assignments).toEqual(expect.arrayContaining(before));
+  });
+});
+
+describe('tapping who had an item', () => {
+  it('counts every quick tap, and Undo keeps what changed since', async () => {
+    const billId = await createDraftBill(db);
+    const ravi = await addPersonToBill(db, billId, 'Ravi');
+    const zoya = await addPersonToBill(db, billId, 'Zoya');
+    const naan = item('Naan', 1, 6000);
+    await saveLines(db, billId, [naan]);
+    const who = async () => (await load(billId)).assignments.map((a) => a.personId).sort();
+
+    await Promise.all([
+      toggleAssignees(db, billId, naan.id, [ravi]),
+      toggleAssignees(db, billId, naan.id, [ravi]),
+    ]);
+    expect(await who()).toEqual([]);
+
+    await toggleAssignees(db, billId, naan.id, [ravi]);
+    const removed = await toggleAssignees(db, billId, naan.id, [ravi]);
+    await toggleAssignees(db, billId, naan.id, [zoya]);
+    await restoreLineAssignments(db, billId, naan.id, removed);
+    expect(await who()).toEqual([ravi, zoya].sort());
+
+    // Someone taken off the bill since stays off it.
+    const both = await toggleAssignees(db, billId, naan.id, [ravi, zoya]);
+    await removePersonFromBill(db, billId, ravi);
+    await restoreLineAssignments(db, billId, naan.id, both);
+    expect(await who()).toEqual([zoya]);
   });
 });
 

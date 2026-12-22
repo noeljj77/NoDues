@@ -130,6 +130,7 @@ function People({ loaded }: { loaded: LoadedBill }) {
               ref={inputRef}
               id="friend-name"
               value={name}
+              maxLength={100}
               onChange={(e) => {
                 setName(e.target.value);
               }}

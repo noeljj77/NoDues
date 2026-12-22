@@ -7,7 +7,7 @@ import {
   setBillStatus,
   restoreLineAssignments,
   setLineAssignees,
-  setShares,
+  toggleAssignees,
   toSplitInput,
   type BillPerson,
   type LoadedBill,
@@ -58,23 +58,19 @@ function Assign({ loaded }: { loaded: LoadedBill }) {
 
   async function toggle(line: BillLineRecord) {
     setShowError(false);
-    const shares = sharesOf(loaded, line.id);
-    const before = loaded.assignments.filter((a) => a.lineId === line.id);
+    const everyone = active === EVERYONE;
+    const removed = await toggleAssignees(
+      db,
+      billId,
+      line.id,
+      everyone ? people.map((p) => p.id) : [active],
+    );
+    if (removed.length === 0) return;
     const itemName = line.name.trim() || 'this item';
-    // What the item was shared as before this tap, for Undo.
-    const restore = () => restoreLineAssignments(db, billId, line.id, before);
-    if (active === EVERYONE) {
-      const everyoneHasIt = people.every((p) => (shares.get(p.id) ?? 0) > 0);
-      await setLineAssignees(db, billId, line.id, everyoneHasIt ? [] : people.map((p) => p.id));
-      if (everyoneHasIt) offerUndo(`Cleared ${itemName}`, restore);
-    } else {
-      const has = (shares.get(active) ?? 0) > 0;
-      await setShares(db, billId, line.id, active, has ? 0 : 1);
-      if (has) {
-        const who = activePerson?.isSelf ? 'you' : (activePerson?.name ?? 'them');
-        offerUndo(`Removed ${who} from ${itemName}`, restore);
-      }
-    }
+    const who = activePerson?.isSelf ? 'you' : (activePerson?.name ?? 'them');
+    offerUndo(everyone ? `Cleared ${itemName}` : `Removed ${who} from ${itemName}`, () =>
+      restoreLineAssignments(db, billId, line.id, removed),
+    );
   }
 
   async function next() {

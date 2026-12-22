@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import {
   Check,
   CircleCheck,
   Copy,
   ListChecks,
   MessageCircle,
+  QrCode,
   Smartphone,
-  Trash2,
 } from 'lucide-react';
 import { db } from '../../db/index.ts';
-import { billTitle, deleteBill, setPersonPaid, type LoadedBill } from '../../db/bills.ts';
+import { billTitle, setPersonPaid, type LoadedBill } from '../../db/bills.ts';
 import { formatDayMonth } from '../../lib/dates.ts';
 import { formatInr } from '../../lib/money.ts';
 import { displayName } from '../../lib/names.ts';
@@ -19,9 +19,10 @@ import { Avatar } from '../../ui/Avatar.tsx';
 import { EmptyState } from '../../ui/EmptyState.tsx';
 import { Screen } from '../../ui/Screen.tsx';
 import { buttonClass } from '../../ui/button.ts';
-import { keepDeletedBill } from '../bills/deletedBill.ts';
 import { PayerDetailsForm } from '../settings/PayerDetailsForm.tsx';
+import { DeleteBillButton } from './DeleteBillButton.tsx';
 import { buildPayCards, type PayCard } from './payCards.ts';
+import { canShareImages, qrImage } from './qrImage.ts';
 import { WithBill } from './useBill.tsx';
 
 /** Whether this person has something to pay the payer. */
@@ -32,28 +33,13 @@ export function ResultsScreen() {
 }
 
 function Results({ loaded }: { loaded: LoadedBill }) {
-  const navigate = useNavigate();
   const billId = loaded.bill.id;
   const result = buildPayCards(loaded);
   const title = billTitle(loaded.bill);
   const settled = loaded.bill.status === 'settled';
   const back = settled ? { to: '/history', label: 'History' } : { to: '/', label: 'Bills' };
 
-  async function remove() {
-    const snapshot = await deleteBill(db, billId);
-    if (snapshot) keepDeletedBill(snapshot);
-    await navigate(back.to, { replace: true });
-  }
-  const deleteButton = (
-    <button
-      type="button"
-      onClick={() => void remove()}
-      className={buttonClass('secondary', 'mt-8 w-full text-danger')}
-    >
-      <Trash2 aria-hidden size={20} />
-      Delete bill
-    </button>
-  );
+  const deleteButton = <DeleteBillButton billId={billId} backTo={back.to} />;
   const edit = (
     <Link
       to={`/bills/${billId}/lines`}
@@ -145,6 +131,7 @@ function Results({ loaded }: { loaded: LoadedBill }) {
             <PersonCard
               card={card}
               payerUpiId={payerUpiId}
+              payerName={payer.name}
               onPaid={(paid) => void setPersonPaid(db, billId, card.person.id, paid)}
             />
           </li>
@@ -162,10 +149,11 @@ function Results({ loaded }: { loaded: LoadedBill }) {
 interface PersonCardProps {
   card: PayCard;
   payerUpiId: string | null;
+  payerName: string;
   onPaid: (paid: boolean) => void;
 }
 
-function PersonCard({ card, payerUpiId, onPaid }: PersonCardProps) {
+function PersonCard({ card, payerUpiId, payerName, onPaid }: PersonCardProps) {
   const { person, split, isPayer, duePaise, upiUri, shareText } = card;
   const name = displayName(person);
   const headingId = `card-${person.id}`;
@@ -238,6 +226,7 @@ function PersonCard({ card, payerUpiId, onPaid }: PersonCardProps) {
           name={name}
           amount={formatInr(duePaise)}
           payerUpiId={payerUpiId}
+          payerName={payerName}
         />
       )}
       {!isPayer && split.totalPaise === 0 && (
@@ -278,14 +267,28 @@ interface PayActionsProps {
   name: string;
   amount: string;
   payerUpiId: string;
+  payerName: string;
 }
 
-function PayActions({ uri, shareText, name, amount, payerUpiId }: PayActionsProps) {
+function PayActions({ uri, shareText, name, amount, payerUpiId, payerName }: PayActionsProps) {
   const [copied, setCopied] = useState(false);
+  const [shareFailed, setShareFailed] = useState(false);
+  const [canShare] = useState(canShareImages);
   const qr = useMemo(
     () => renderUpiQrSvg(uri, { label: `UPI QR code for ${name} to pay ${amount}` }),
     [uri, name, amount],
   );
+
+  async function shareQr() {
+    setShareFailed(false);
+    try {
+      const image = await qrImage(uri, `Pay ${amount} to ${payerName}`, payerUpiId);
+      await navigator.share({ files: [image], text: shareText });
+    } catch (error) {
+      // Closing the share sheet isn't a failure.
+      if (!(error instanceof DOMException && error.name === 'AbortError')) setShareFailed(true);
+    }
+  }
 
   async function copy() {
     try {
@@ -311,7 +314,28 @@ function PayActions({ uri, shareText, name, amount, payerUpiId }: PayActionsProp
           {name} scans this with any UPI app
         </figcaption>
       </figure>
-      <a href={uri} className={buttonClass('primary', 'mt-4 w-full')}>
+      {canShare && (
+        <button
+          type="button"
+          onClick={() => void shareQr()}
+          className={buttonClass('primary', 'mt-4 w-full')}
+        >
+          <QrCode aria-hidden size={20} />
+          Share QR code<span className="sr-only"> with {name}</span>
+        </button>
+      )}
+      {shareFailed && (
+        <p role="alert" className="mt-2 text-footnote text-danger">
+          The QR code couldn’t be shared. Send the WhatsApp message instead.
+        </p>
+      )}
+      <a
+        href={uri}
+        className={buttonClass(
+          canShare ? 'secondary' : 'primary',
+          `${canShare ? 'mt-2' : 'mt-4'} w-full`,
+        )}
+      >
         <Smartphone aria-hidden size={20} />
         Pay with UPI
       </a>

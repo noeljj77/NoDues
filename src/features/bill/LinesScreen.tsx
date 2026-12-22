@@ -28,6 +28,7 @@ import { Stepper } from '../../ui/Stepper.tsx';
 import { Toast } from '../../ui/Toast.tsx';
 import { buttonClass } from '../../ui/button.ts';
 import type { PhotoBox } from '../capture/BillPhoto.tsx';
+import { DeleteBillButton } from './DeleteBillButton.tsx';
 import { PhotoStrip } from './PhotoStrip.tsx';
 import { PhotoViewer } from './PhotoViewer.tsx';
 import { WithBill } from './useBill.tsx';
@@ -86,6 +87,8 @@ function printedTotalOf(state: EditorState): number | null | undefined {
 async function persist(billId: string, billedAt: string, state: EditorState): Promise<void> {
   // One transaction, so the screen's live query wakes once per save.
   await db.transaction('rw', [...editTables(db), db.settings], async () => {
+    // Deleted while this was waiting to save, here or on another phone.
+    if (!(await db.bills.get(billId))) return;
     await saveBillDetails(db, billId, {
       restaurant: state.restaurant,
       billedAt: fromDateInput(state.date, billedAt),
@@ -319,6 +322,7 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
             <input
               id="restaurant"
               value={state.restaurant}
+              maxLength={200}
               onChange={(e) => {
                 const restaurant = e.target.value;
                 change((s) => ({ ...s, restaurant }));
@@ -439,6 +443,18 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
           to what each person had.
         </p>
       </section>
+
+      {loaded.bill.status === 'draft' && (
+        <DeleteBillButton
+          billId={billId}
+          backTo="/"
+          beforeDelete={async () => {
+            const last = pending.current;
+            pending.current = null;
+            if (last) await persist(billId, billedAt, last);
+          }}
+        />
+      )}
 
       <LineOptions
         line={optionsLine ?? null}
@@ -643,6 +659,7 @@ function ItemRow({
         <input
           ref={nameRef}
           value={line.name}
+          maxLength={200}
           onChange={(e) => {
             onChange({ name: e.target.value });
           }}
@@ -720,6 +737,7 @@ function ChargeRow({
       <div className="flex items-center gap-2">
         <input
           value={line.name}
+          maxLength={200}
           onChange={(e) => {
             onChange({ name: e.target.value });
           }}
