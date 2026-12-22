@@ -1,5 +1,5 @@
-import type { BillLine, LineKind, Paise } from '../../domain/types.ts';
-import type { DraftLine } from '../../db/bills.ts';
+import type { BillLine, EditorLine, LineKind, Paise } from '../../domain/types.ts';
+import type { DraftLine, UnfinishedLine } from '../../db/bills.ts';
 import { unionBoxes } from '../../lib/bbox.ts';
 import { newId } from '../../lib/ids.ts';
 import { formatInr, paiseToDecimal, parseRupees } from '../../lib/money.ts';
@@ -7,21 +7,7 @@ import { UNSURE } from '../../parser/index.ts';
 
 export type ChargeKind = Exclude<LineKind, 'item'>;
 
-/**
- * A line as the editor holds it, with the price exactly as typed. For an item the
- * price is per unit; for a charge it's the amount. A discount is typed without a
- * minus and always subtracts; a round-off subtracts when `negative` is set.
- */
-export interface EditorLine {
-  id: string;
-  kind: LineKind;
-  name: string;
-  qty: number;
-  price: string;
-  negative: boolean;
-  /** Kept from a scanned line so editing doesn't lose where it came from. */
-  origin?: Pick<BillLine, 'confidence' | 'bbox' | 'source'>;
-}
+export type { EditorLine };
 
 export const MAX_QTY = 99;
 
@@ -110,6 +96,41 @@ export function toDraftLines(lines: readonly EditorLine[]): DraftLine[] {
         ...(l.origin ?? { confidence: 1, bbox: null, source: 'manual' as const }),
       };
     });
+}
+
+/**
+ * Sorts the editor's lines into those to save and those still being typed. A saved line being
+ * retyped keeps its last good version in the bill until the new one is finished.
+ */
+export function linesToSave(
+  lines: readonly EditorLine[],
+  stored: readonly BillLine[],
+): { lines: DraftLine[]; unfinished: UnfinishedLine[] } {
+  const saved = new Map(stored.map((l) => [l.id, l]));
+  const out: DraftLine[] = [];
+  const unfinished: UnfinishedLine[] = [];
+  lines.forEach((line, index) => {
+    if (isBlank(line)) return;
+    if (lineProblems(line).length === 0) {
+      out.push(...toDraftLines([line]));
+      return;
+    }
+    unfinished.push({ index, line });
+    const last = saved.get(line.id);
+    if (last) out.push(last);
+  });
+  return { lines: out, unfinished };
+}
+
+/** Editor rows for a saved bill, with the lines that were still being typed back in place. */
+export function withUnfinished(
+  rows: readonly EditorLine[],
+  unfinished: readonly UnfinishedLine[],
+): EditorLine[] {
+  const typing = new Set(unfinished.map(({ line }) => line.id));
+  const out = rows.filter((row) => !typing.has(row.id));
+  for (const { index, line } of unfinished) out.splice(index, 0, line);
+  return out;
 }
 
 /** Saved lines back into editor rows. */

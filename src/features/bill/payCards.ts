@@ -1,4 +1,4 @@
-import { toSplitInput, type BillPerson, type LoadedBill } from '../../db/bills.ts';
+import { stillOwes, toSplitInput, type BillPerson, type LoadedBill } from '../../db/bills.ts';
 import { splitBill } from '../../split/splitBill.ts';
 import { SplitError, type PersonSplit } from '../../split/types.ts';
 import { buildShareText } from '../../upi/share.ts';
@@ -11,9 +11,11 @@ export interface PayCard {
   index: number;
   isPayer: boolean;
   split: PersonSplit;
-  /** The UPI link for this person to pay the payer. Null for the payer, a zero amount, or no payer UPI ID yet. */
+  /** What they still have to pay. Zero for the payer and anyone who has paid it all. */
+  duePaise: number;
+  /** The UPI link for this person to pay the payer. Null for the payer, nothing left to pay, or no payer UPI ID yet. */
   upiUri: string | null;
-  /** The WhatsApp message. Null for the payer, a zero amount, or no payer details yet. */
+  /** The WhatsApp message. Null for the payer, nothing left to pay, or no payer details yet. */
   shareText: string | null;
 }
 
@@ -56,17 +58,19 @@ export function buildPayCards(loaded: LoadedBill): PayCards {
     const person = loaded.people[index];
     if (!person) throw new Error('Split and people are out of step.');
     const isPayer = person.id === payer.id;
-    const canRequest = !isPayer && split.totalPaise > 0 && payerUpiId !== null && payerName !== '';
+    const duePaise = isPayer ? 0 : stillOwes(split.totalPaise, person);
+    const canRequest = duePaise > 0 && payerUpiId !== null && payerName !== '';
     return {
       person,
       index,
       isPayer,
       split,
+      duePaise,
       upiUri: canRequest
         ? buildUpiUri({
             payeeVpa: payerUpiId,
             payeeName: payerName,
-            amountPaise: split.totalPaise,
+            amountPaise: duePaise,
             note,
           })
         : null,
@@ -78,6 +82,7 @@ export function buildPayCards(loaded: LoadedBill): PayCards {
             restaurant: loaded.bill.restaurant,
             billedAt,
             split,
+            duePaise,
           })
         : null,
     };

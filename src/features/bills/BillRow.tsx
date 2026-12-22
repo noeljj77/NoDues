@@ -4,10 +4,12 @@ import { billTitle, type BillSummary } from '../../db/bills.ts';
 import { formatDayMonth } from '../../lib/dates.ts';
 import { formatInr } from '../../lib/money.ts';
 
-/** Drafts reopen where there's work left; shared and settled bills open on their pay cards. */
-function billLink({ bill, totalPaise }: BillSummary): string {
+/** Bills reopen where there's work left; shared and settled ones open on their pay cards. */
+function billLink({ bill, totalPaise, friendNames, unfinishedCount }: BillSummary): string {
+  if (unfinishedCount > 0) return `/bills/${bill.id}/lines`;
   if (bill.status === 'draft') {
-    if (totalPaise === 0) return `/bills/${bill.id}/lines`;
+    // With nobody added yet, the lines (and a scan's photo) may still need checking.
+    if (totalPaise === 0 || friendNames.length === 0) return `/bills/${bill.id}/lines`;
     return `/bills/${bill.id}/assign`;
   }
   return `/bills/${bill.id}`;

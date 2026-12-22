@@ -7,12 +7,14 @@ import {
   fromBillLines,
   joinWithNext,
   lineAmount,
+  linesToSave,
   markChecked,
   needsCheck,
   nextInGroup,
   scanNote,
   splitLine,
   toDraftLines,
+  withUnfinished,
   type EditorLine,
 } from './lineEditor.ts';
 
@@ -179,5 +181,29 @@ describe('joining and splitting lines', () => {
     expect(lines[1]?.id).toBe(newId);
     const tax = { ...blankCharge('tax'), price: '10' };
     expect(splitLine([tax], tax.id).lines[1]?.kind).toBe('tax');
+  });
+});
+
+describe('lines still being typed', () => {
+  const typed = (name: string, price: string): EditorLine => ({ ...blankItem(), name, price });
+
+  it('are kept apart, so the finished lines around them still save', () => {
+    const lines = [typed('Dal', '260'), typed('Naan', ''), typed('Tikka', '440')];
+    const { lines: saved, unfinished } = linesToSave(lines, []);
+    expect(saved.map((l) => l.name)).toEqual(['Dal', 'Tikka']);
+    const stored = saved.map((l, position) => ({ ...l, billId: 'b', position }));
+    expect(withUnfinished(fromBillLines(stored), unfinished).map((l) => l.name)).toEqual([
+      'Dal',
+      'Naan',
+      'Tikka',
+    ]);
+  });
+
+  it('leave the last good version of a saved line in the bill', () => {
+    const dal = typed('Dal', '260');
+    const stored = toDraftLines([dal]).map((l) => ({ ...l, billId: 'b', position: 0 }));
+    const { lines: saved, unfinished } = linesToSave([{ ...dal, price: '' }], stored);
+    expect(saved.map((l) => l.amountPaise)).toEqual([26000]);
+    expect(withUnfinished(fromBillLines(stored), unfinished).map((l) => l.price)).toEqual(['']);
   });
 });

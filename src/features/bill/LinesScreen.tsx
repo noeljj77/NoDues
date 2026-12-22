@@ -12,7 +12,13 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { db } from '../../db/index.ts';
-import { saveBillDetails, saveLines, type LoadedBill } from '../../db/bills.ts';
+import {
+  editTables,
+  saveBillDetails,
+  saveLines,
+  saveUnfinished,
+  type LoadedBill,
+} from '../../db/bills.ts';
 import { formatInr, paiseToDecimal, parseRupees } from '../../lib/money.ts';
 import { usePhotoUrl } from '../../lib/usePhotoUrl.ts';
 import { checkTotal } from '../../parser/total.ts';
@@ -32,6 +38,7 @@ import {
   checkLines,
   fromBillLines,
   joinWithNext,
+  linesToSave,
   lineAmount,
   lineProblems,
   markChecked,
@@ -40,7 +47,7 @@ import {
   nextInGroup,
   scanNote,
   splitLine,
-  toDraftLines,
+  withUnfinished,
   type ChargeKind,
   type EditorLine,
 } from './lineEditor.ts';
@@ -78,14 +85,16 @@ function printedTotalOf(state: EditorState): number | null | undefined {
 
 async function persist(billId: string, billedAt: string, state: EditorState): Promise<void> {
   // One transaction, so the screen's live query wakes once per save.
-  await db.transaction('rw', [db.bills, db.billLines, db.assignments], async () => {
+  await db.transaction('rw', [...editTables(db), db.settings], async () => {
     await saveBillDetails(db, billId, {
       restaurant: state.restaurant,
       billedAt: fromDateInput(state.date, billedAt),
       printedTotalPaise: printedTotalOf(state),
     });
-    // Half-typed prices aren't saved; the last valid lines stay until they're fixed.
-    if (checkLines(state.lines).ok) await saveLines(db, billId, toDraftLines(state.lines));
+    const stored = await db.billLines.where('billId').equals(billId).toArray();
+    const { lines, unfinished } = linesToSave(state.lines, stored);
+    await saveLines(db, billId, lines);
+    await saveUnfinished(db, billId, unfinished);
   });
 }
 
@@ -105,7 +114,7 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
   const scanned = photoId !== null;
 
   const [state, setState] = useState<EditorState>(() => {
-    const rows = fromBillLines(loaded.lines);
+    const rows = withUnfinished(fromBillLines(loaded.lines), loaded.unfinished ?? []);
     const total = loaded.bill.printedTotalPaise;
     return {
       lines: rows.some((r) => r.kind === 'item') ? rows : [blankItem(), ...rows],

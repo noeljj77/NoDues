@@ -229,7 +229,7 @@ describe('two phones', () => {
     await signIn(a);
     await signIn(b);
 
-    expect(await setPersonPaid(a.db, billId, asha, true, [asha])).toBe('settled');
+    expect(await setPersonPaid(a.db, billId, asha, true)).toBe('settled');
     await forgetFriend(a.db, asha);
     await sync(a);
     await sync(b);

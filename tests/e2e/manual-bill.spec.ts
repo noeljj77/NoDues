@@ -202,3 +202,40 @@ test('a bill left empty does not stay on the Bills tab', async ({ page }) => {
   await page.getByRole('link', { name: 'Bills' }).click();
   await expect(page.getByRole('heading', { name: 'No bills yet' })).toBeVisible();
 });
+
+test('leaving with a price missing keeps every line', async ({ page }) => {
+  await page.goto('/new/manual');
+  await page.getByLabel('Name of item 1').fill('Naan');
+  await addItem(page, 2, 'Dal Makhani', '260');
+  await page.getByRole('link', { name: 'Bills' }).click();
+  await page.getByRole('link', { name: /Not finished/ }).click();
+  await expect(page.getByLabel('Name of item 1')).toHaveValue('Naan');
+  await expect(page.getByLabel('Price of one Dal Makhani, in rupees')).toHaveValue('260.00');
+});
+
+test('adding someone to a settled bill opens it again', async ({ page }) => {
+  await page.goto('/new/manual');
+  await addItem(page, 1, 'Pizza', '300');
+  await page.getByRole('button', { name: 'Add people' }).click();
+  const addFriend = async (name: string) => {
+    await page.getByLabel('Friend’s name').fill(name);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('list', { name: 'People on this bill' })).toContainText(name);
+    await page.getByRole('button', { name: 'Assign items' }).click();
+  };
+  await addFriend('Asha');
+  await give(page, 'Everyone', ['Pizza']);
+  await page.getByRole('button', { name: 'See amounts' }).click();
+  await page.getByRole('button', { name: 'Mark Asha as paid' }).click();
+  await expect(page.getByText('Everyone has paid you back.')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Add people' }).click();
+  await addFriend('Zoya');
+  await give(page, 'Zoya', ['Pizza']);
+  await page.getByRole('button', { name: 'See amounts' }).click();
+  await expect(page.getByText('1 of 2')).toBeVisible();
+  await expect(page.getByRole('article', { name: 'Asha' })).toContainText(
+    '₹50.00 more than their share.',
+  );
+});

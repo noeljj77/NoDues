@@ -45,6 +45,8 @@ export interface BillPersonRecord {
   /** Order the person was added to this bill. The split engine breaks ties with it. */
   position: number;
   paidAt: string | null;
+  /** What their share was when they paid. Missing on bills paid before this was kept. */
+  paidPaise?: Paise | null;
 }
 
 /** An assignment, with its bill id so a whole bill's assignments load in one query. */

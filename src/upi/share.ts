@@ -1,5 +1,6 @@
 import { formatDayMonth } from '../lib/dates.ts';
 import { formatInr } from '../lib/money.ts';
+import type { Paise } from '../domain/types.ts';
 import type { PersonSplit } from '../split/types.ts';
 
 export interface ShareTextInput {
@@ -9,6 +10,8 @@ export interface ShareTextInput {
   restaurant: string | null;
   billedAt: Date;
   split: Pick<PersonSplit, 'items' | 'chargesPaise' | 'totalPaise'>;
+  /** What's left to pay, when they have already paid part of it. */
+  duePaise?: Paise;
 }
 
 /**
@@ -23,6 +26,7 @@ export function buildShareText({
   restaurant,
   billedAt,
   split,
+  duePaise = split.totalPaise,
 }: ShareTextInput): string {
   const place = restaurant?.trim() ? ` at ${restaurant.trim()}` : '';
   const lines = [
@@ -42,10 +46,13 @@ export function buildShareText({
     lines.push(`• ${label}: ${formatInr(split.chargesPaise)}`);
   }
 
-  lines.push(
-    '',
-    `Your share: ${formatInr(split.totalPaise)}`,
-    `Pay ${payerName.trim()} on UPI: ${payerUpiId}`,
-  );
+  lines.push('', `Your share: ${formatInr(split.totalPaise)}`);
+  if (duePaise !== split.totalPaise) {
+    lines.push(
+      `Already paid: ${formatInr(split.totalPaise - duePaise)}`,
+      `Left to pay: ${formatInr(duePaise)}`,
+    );
+  }
+  lines.push(`Pay ${payerName.trim()} on UPI: ${payerUpiId}`);
   return lines.join('\n');
 }

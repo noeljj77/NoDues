@@ -1,9 +1,10 @@
-import type { BillLine, Id, Paise } from '../domain/types.ts';
+import type { BillLine, EditorLine, Id, Paise } from '../domain/types.ts';
 import { formatDayMonth } from '../lib/dates.ts';
 import { newId } from '../lib/ids.ts';
 import type { OcrResult } from '../ocr/types.ts';
 import type { ParsedBill } from '../parser/types.ts';
-import type { SplitInput } from '../split/types.ts';
+import { splitBill } from '../split/splitBill.ts';
+import { SplitError, type SplitInput } from '../split/types.ts';
 import {
   currentOwnerId,
   type AssignmentRecord,
@@ -20,6 +21,13 @@ import {
 export interface BillPerson extends PersonRecord {
   position: number;
   paidAt: string | null;
+  paidPaise?: Paise | null;
+}
+
+/** A line that can't be saved yet, such as one with no price, and its place in the editor. */
+export interface UnfinishedLine {
+  index: number;
+  line: EditorLine;
 }
 
 export interface LoadedBill {
@@ -29,6 +37,8 @@ export interface LoadedBill {
   /** In the order added; the payer is first. */
   people: BillPerson[];
   assignments: AssignmentRecord[];
+  /** Lines still being typed. They stay on this phone and aren't part of the bill's total. */
+  unfinished?: UnfinishedLine[];
 }
 
 /** A line as the editor holds it: everything but the bill and position, which saving fills in. */
@@ -147,30 +157,93 @@ export async function createScannedBill(
 }
 
 export async function loadBill(db: NoDuesDB, billId: Id): Promise<LoadedBill | undefined> {
-  return db.transaction(
-    'r',
-    [db.bills, db.billLines, db.billPeople, db.people, db.assignments],
-    async () => {
-      const bill = await db.bills.get(billId);
-      if (!bill) return undefined;
-      const [lines, billPeople, assignments] = await Promise.all([
-        db.billLines.where('billId').equals(billId).sortBy('position'),
-        db.billPeople.where('billId').equals(billId).sortBy('position'),
-        db.assignments.where('billId').equals(billId).toArray(),
-      ]);
-      const persons = await db.people.bulkGet(billPeople.map((bp) => bp.personId));
-      const people: BillPerson[] = [];
-      billPeople.forEach((bp, i) => {
-        const person = persons[i];
-        if (person) people.push({ ...person, position: bp.position, paidAt: bp.paidAt });
-      });
-      return { bill, lines, people, assignments };
-    },
-  );
+  return db.transaction('r', [...editTables(db), db.settings], async () => {
+    const bill = await db.bills.get(billId);
+    if (!bill) return undefined;
+    const [lines, billPeople, assignments] = await Promise.all([
+      db.billLines.where('billId').equals(billId).sortBy('position'),
+      db.billPeople.where('billId').equals(billId).sortBy('position'),
+      db.assignments.where('billId').equals(billId).toArray(),
+    ]);
+    const persons = await db.people.bulkGet(billPeople.map((bp) => bp.personId));
+    const people: BillPerson[] = [];
+    billPeople.forEach((bp, i) => {
+      const person = persons[i];
+      if (!person) return;
+      const { position, paidAt, paidPaise } = bp;
+      people.push({ ...person, position, paidAt, ...(paidPaise != null && { paidPaise }) });
+    });
+    const unfinished = await loadUnfinished(db, billId);
+    return { bill, lines, people, assignments, ...(unfinished.length > 0 && { unfinished }) };
+  });
 }
 
+/** The tables an edit to a bill reads or writes, including the check that it's still settled. */
+export const editTables = (db: NoDuesDB) => [
+  db.bills,
+  db.billLines,
+  db.billPeople,
+  db.assignments,
+  db.people,
+];
+
+const unfinishedKey = (billId: Id) => `unfinished.${billId}`;
+
+async function loadUnfinished(db: NoDuesDB, billId: Id): Promise<UnfinishedLine[]> {
+  return ((await db.settings.get(unfinishedKey(billId)))?.value ?? []) as UnfinishedLine[];
+}
+
+/** Keeps the lines still being typed, so leaving the screen doesn't lose them. */
+export async function saveUnfinished(
+  db: NoDuesDB,
+  billId: Id,
+  lines: readonly UnfinishedLine[],
+): Promise<void> {
+  if (lines.length === 0) await db.settings.delete(unfinishedKey(billId));
+  else await db.settings.put({ key: unfinishedKey(billId), value: lines });
+}
+
+/** What someone still has to pay of their share, allowing for the bill changing after they paid. */
+export function stillOwes(
+  sharePaise: Paise,
+  { paidAt, paidPaise }: Pick<BillPersonRecord, 'paidAt' | 'paidPaise'>,
+): Paise {
+  return paidAt === null ? sharePaise : Math.max(0, sharePaise - (paidPaise ?? sharePaise));
+}
+
+/** Each person's share by id, or null while the bill can't be split. */
+function sharesOwed(loaded: LoadedBill): Map<Id, Paise> | null {
+  try {
+    const { people } = splitBill(toSplitInput(loaded));
+    return new Map(people.map((p) => [p.personId, p.totalPaise]));
+  } catch (error) {
+    if (error instanceof SplitError) return null;
+    throw error;
+  }
+}
+
+/**
+ * Sets whether a bill is settled from what's on it: settled when everyone with something to pay
+ * has paid all of it. Drafts are left alone.
+ */
+export async function refreshStatus(db: NoDuesDB, billId: Id): Promise<BillStatus | undefined> {
+  const loaded = await loadBill(db, billId);
+  if (!loaded) return undefined;
+  const { bill, people } = loaded;
+  if (bill.status === 'draft') return bill.status;
+  const shares = sharesOwed(loaded);
+  const owing = people.filter((p) => p.id !== bill.payerPersonId && (shares?.get(p.id) ?? 0) > 0);
+  const settled =
+    owing.length > 0 && owing.every((p) => stillOwes(shares?.get(p.id) ?? 0, p) === 0);
+  const status: BillStatus = settled ? 'settled' : 'sent';
+  if (status !== bill.status) await db.bills.update(billId, { status });
+  return status;
+}
+
+/** Marks a bill as changed. A change can leave someone owing again, or no one. */
 async function touch(db: NoDuesDB, billId: Id): Promise<void> {
   await db.bills.update(billId, { updatedAt: nowIso() });
+  await refreshStatus(db, billId);
 }
 
 export async function saveBillDetails(
@@ -195,7 +268,7 @@ export async function saveBillDetails(
  * were removed, or that stopped being items, are deleted with them.
  */
 export async function saveLines(db: NoDuesDB, billId: Id, lines: readonly DraftLine[]) {
-  await db.transaction('rw', db.bills, db.billLines, db.assignments, async () => {
+  await db.transaction('rw', [...editTables(db), db.settings], async () => {
     const keep = new Set(lines.filter((l) => l.kind === 'item').map((l) => l.id));
     const stale = await db.billLines.where('billId').equals(billId).primaryKeys();
     await db.billLines.bulkDelete(stale.filter((id) => !lines.some((l) => l.id === id)));
@@ -209,10 +282,6 @@ export async function saveLines(db: NoDuesDB, billId: Id, lines: readonly DraftL
   });
 }
 
-/**
- * Adds someone to a bill and returns their id. A saved friend with the same
- * name (ignoring case and spaces) is reused, so their UPI ID and history carry over.
- */
 /** A name as stored: trimmed, with single spaces. */
 export const tidyName = (name: string) => name.trim().replace(/\s+/g, ' ');
 
@@ -225,10 +294,14 @@ export function friendsNamed(db: NoDuesDB, name: string): Promise<PersonRecord[]
   return db.people.filter((p) => !p.isSelf && nameKey(p.name) === key).toArray();
 }
 
+/**
+ * Adds someone to a bill and returns their id. A saved friend with the same
+ * name (ignoring case and spaces) is reused, so their UPI ID and history carry over.
+ */
 export async function addPersonToBill(db: NoDuesDB, billId: Id, name: string): Promise<Id> {
   const clean = tidyName(name);
   if (clean === '') throw new Error('A name is needed.');
-  return db.transaction('rw', db.bills, db.people, db.billPeople, async () => {
+  return db.transaction('rw', [...editTables(db), db.settings], async () => {
     const matches = await friendsNamed(db, clean);
     // A friend on the list wins over a forgotten one of the same name.
     const saved = matches.find((p) => !p.forgotten) ?? matches[0];
@@ -270,7 +343,7 @@ export async function removePersonFromBill(
   billId: Id,
   personId: Id,
 ): Promise<RemovedPerson | null> {
-  return db.transaction('rw', db.bills, db.billPeople, db.assignments, async () => {
+  return db.transaction('rw', [...editTables(db), db.settings], async () => {
     const bill = await db.bills.get(billId);
     if (bill?.payerPersonId === personId) throw new Error('The payer can’t be removed.');
     const billPerson = await db.billPeople.get([billId, personId]);
@@ -290,7 +363,7 @@ export async function removePersonFromBill(
 /** Puts back someone removed with `removePersonFromBill`, in their old place. */
 export async function restorePerson(db: NoDuesDB, removed: RemovedPerson): Promise<void> {
   const { billId } = removed.billPerson;
-  await db.transaction('rw', db.bills, db.billPeople, db.billLines, db.assignments, async () => {
+  await db.transaction('rw', [...editTables(db), db.settings], async () => {
     if (!(await db.bills.get(billId))) return;
     await db.billPeople.put(removed.billPerson);
     // Only lines still on the bill get their assignments back.
@@ -307,7 +380,7 @@ export async function restoreLineAssignments(
   lineId: Id,
   assignments: readonly AssignmentRecord[],
 ): Promise<void> {
-  await db.transaction('rw', db.bills, db.assignments, async () => {
+  await db.transaction('rw', [...editTables(db), db.settings], async () => {
     await db.assignments.where('lineId').equals(lineId).delete();
     await db.assignments.bulkPut(assignments.map((a) => ({ ...a, billId, lineId })));
     await touch(db, billId);
@@ -323,7 +396,7 @@ export async function setShares(
   shares: number,
 ): Promise<void> {
   if (!Number.isSafeInteger(shares) || shares < 0) throw new RangeError('Shares must be whole.');
-  await db.transaction('rw', db.bills, db.assignments, async () => {
+  await db.transaction('rw', [...editTables(db), db.settings], async () => {
     if (shares === 0) await db.assignments.delete([lineId, personId]);
     else await db.assignments.put({ billId, lineId, personId, shares });
     await touch(db, billId);
@@ -343,7 +416,7 @@ export async function adjustShares(
   delta: number,
   max = 99,
 ): Promise<void> {
-  await db.transaction('rw', db.bills, db.assignments, async () => {
+  await db.transaction('rw', [...editTables(db), db.settings], async () => {
     const current = (await db.assignments.get([lineId, personId]))?.shares ?? 0;
     const shares = Math.min(max, Math.max(0, current + delta));
     if (shares === 0) await db.assignments.delete([lineId, personId]);
@@ -359,7 +432,7 @@ export async function setLineAssignees(
   lineId: Id,
   personIds: readonly Id[],
 ): Promise<void> {
-  await db.transaction('rw', db.bills, db.assignments, async () => {
+  await db.transaction('rw', [...editTables(db), db.settings], async () => {
     await db.assignments.where('lineId').equals(lineId).delete();
     await db.assignments.bulkPut(
       personIds.map((personId) => ({ billId, lineId, personId, shares: 1 })),
@@ -373,27 +446,25 @@ export async function setBillStatus(db: NoDuesDB, billId: Id, status: BillStatus
 }
 
 /**
- * Marks whether someone has paid their share. `owing` is everyone with something to pay:
- * once they've all paid the bill is settled and moves to History, and unticking anyone
- * brings it back. Returns the bill's status.
+ * Marks whether someone has paid their share. Once everyone with something to pay has, the bill
+ * is settled and moves to History, and unticking anyone brings it back. Returns its status.
  */
 export async function setPersonPaid(
   db: NoDuesDB,
   billId: Id,
   personId: Id,
   paid: boolean,
-  owing: readonly Id[],
 ): Promise<BillStatus | undefined> {
-  return db.transaction('rw', db.bills, db.billPeople, async () => {
-    const bill = await db.bills.get(billId);
-    if (!bill) return undefined;
-    await db.billPeople.update([billId, personId], { paidAt: paid ? nowIso() : null });
-    const people = await db.billPeople.where('billId').equals(billId).toArray();
-    const paidIds = new Set(people.filter((p) => p.paidAt !== null).map((p) => p.personId));
-    const allPaid = owing.length > 0 && owing.every((id) => paidIds.has(id));
-    const status: BillStatus = allPaid ? 'settled' : bill.status === 'draft' ? 'draft' : 'sent';
-    await db.bills.update(billId, { status, updatedAt: nowIso() });
-    return status;
+  return db.transaction('rw', [...editTables(db), db.settings], async () => {
+    const loaded = await loadBill(db, billId);
+    if (!loaded) return undefined;
+    await db.billPeople.update([billId, personId], {
+      paidAt: paid ? nowIso() : null,
+      paidPaise: paid ? (sharesOwed(loaded)?.get(personId) ?? null) : null,
+    });
+    if (loaded.bill.status === 'draft') await db.bills.update(billId, { status: 'sent' });
+    await touch(db, billId);
+    return (await db.bills.get(billId))?.status;
   });
 }
 
@@ -404,6 +475,7 @@ export interface BillSnapshot {
   people: BillPersonRecord[];
   assignments: AssignmentRecord[];
   photos: PhotoRecord[];
+  unfinished: UnfinishedLine[];
 }
 
 const billTables = (db: NoDuesDB) => [
@@ -412,6 +484,7 @@ const billTables = (db: NoDuesDB) => [
   db.billPeople,
   db.assignments,
   db.photos,
+  db.settings,
 ];
 
 /** Deletes a bill and everything on it, and returns it all so the delete can be undone. */
@@ -435,7 +508,9 @@ export async function deleteBill(db: NoDuesDB, billId: Id): Promise<BillSnapshot
       people: peopleRows,
       assignments: assignmentRows,
       photos: photoRows,
+      unfinished: await loadUnfinished(db, billId),
     };
+    await saveUnfinished(db, billId, []);
     await Promise.all([lines.delete(), people.delete(), assignments.delete(), photos.delete()]);
     await db.bills.delete(billId);
     return snapshot;
@@ -450,18 +525,22 @@ export async function restoreBill(db: NoDuesDB, snapshot: BillSnapshot): Promise
     await db.billPeople.bulkPut(snapshot.people);
     await db.assignments.bulkPut(snapshot.assignments);
     await db.photos.bulkPut(snapshot.photos);
+    await saveUnfinished(db, snapshot.bill.id, snapshot.unfinished);
   });
 }
 
-/** A draft nobody typed into or scanned: no photo, no lines and nobody but the payer. */
-async function isEmptyDraft(db: NoDuesDB, bill: BillRecord): Promise<boolean> {
-  if (bill.status !== 'draft' || bill.photoId !== null) return false;
-  const [lines, people] = await Promise.all([
-    db.billLines.where('billId').equals(bill.id).count(),
-    db.billPeople.where('billId').equals(bill.id).count(),
-  ]);
-  return lines === 0 && people <= 1;
-}
+/** A draft nobody typed into or scanned: no name, photo or lines, and nobody but the payer. */
+const isEmptyDraft = (
+  bill: BillRecord,
+  counts: { lines: number; people: number; unfinished: number },
+) =>
+  bill.status === 'draft' &&
+  bill.photoId === null &&
+  bill.restaurant === null &&
+  bill.printedTotalPaise === null &&
+  counts.lines === 0 &&
+  counts.unfinished === 0 &&
+  counts.people <= 1;
 
 /**
  * Deletes drafts that were started and left empty, except `keepId`. Called from
@@ -471,7 +550,13 @@ export async function purgeEmptyDrafts(db: NoDuesDB, keepId?: Id): Promise<numbe
   const drafts = await db.bills.where('status').equals('draft').toArray();
   let removed = 0;
   for (const bill of drafts) {
-    if (bill.id !== keepId && (await isEmptyDraft(db, bill))) {
+    if (bill.id === keepId) continue;
+    const [lines, people, unfinished] = await Promise.all([
+      db.billLines.where('billId').equals(bill.id).count(),
+      db.billPeople.where('billId').equals(bill.id).count(),
+      loadUnfinished(db, bill.id),
+    ]);
+    if (isEmptyDraft(bill, { lines, people, unfinished: unfinished.length })) {
       await deleteBill(db, bill.id);
       removed++;
     }
@@ -491,18 +576,21 @@ export interface BillSummary {
   peopleCount: number;
   /** Everyone on the bill but the payer, in the order they were added. */
   friendNames: string[];
+  /** Lines still being typed. */
+  unfinishedCount: number;
 }
 
 /** Each bill's total, people and line count, in three queries however many bills there are. */
 async function summarise(db: NoDuesDB, bills: BillRecord[]) {
   const ids = bills.map((b) => b.id);
-  const [lines, billPeople, people] = await Promise.all([
+  const [unfinished, lines, billPeople, people] = await Promise.all([
+    db.settings.bulkGet(ids.map(unfinishedKey)),
     db.billLines.where('billId').anyOf(ids).toArray(),
     db.billPeople.where('billId').anyOf(ids).toArray(),
     db.people.toArray(),
   ]);
   const names = new Map(people.filter((p) => !p.isSelf).map((p) => [p.id, p.name]));
-  return bills.map((bill) => {
+  return bills.map((bill, i) => {
     const own = lines.filter((l) => l.billId === bill.id);
     const onBill = billPeople
       .filter((bp) => bp.billId === bill.id)
@@ -515,12 +603,19 @@ async function summarise(db: NoDuesDB, bills: BillRecord[]) {
         const name = names.get(bp.personId);
         return name === undefined ? [] : [name];
       }),
+      unfinishedCount: ((unfinished[i]?.value ?? []) as UnfinishedLine[]).length,
     };
     return { summary, lineCount: own.length };
   });
 }
 
-const summaryTables = (db: NoDuesDB) => [db.bills, db.billLines, db.billPeople, db.people];
+const summaryTables = (db: NoDuesDB) => [
+  db.bills,
+  db.billLines,
+  db.billPeople,
+  db.people,
+  db.settings,
+];
 
 /** Bills not yet settled, most recently changed first. */
 export async function listOpenBills(db: NoDuesDB): Promise<BillSummary[]> {
@@ -531,13 +626,12 @@ export async function listOpenBills(db: NoDuesDB): Promise<BillSummary[]> {
     // Drafts left empty aren't bills yet.
     return summaries
       .filter(
-        ({ summary: { bill, peopleCount }, lineCount }) =>
-          !(
-            bill.status === 'draft' &&
-            bill.photoId === null &&
-            lineCount === 0 &&
-            peopleCount <= 1
-          ),
+        ({ summary: { bill, peopleCount, unfinishedCount }, lineCount }) =>
+          !isEmptyDraft(bill, {
+            lines: lineCount,
+            people: peopleCount,
+            unfinished: unfinishedCount,
+          }),
       )
       .map(({ summary }) => summary);
   });

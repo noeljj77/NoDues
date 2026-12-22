@@ -39,6 +39,22 @@ export interface BillLine {
   source: LineSource;
 }
 
+/**
+ * A line as the editor holds it, with the price exactly as typed. For an item the
+ * price is per unit; for a charge it's the amount. A discount is typed without a
+ * minus and always subtracts; a round-off subtracts when `negative` is set.
+ */
+export interface EditorLine {
+  id: Id;
+  kind: LineKind;
+  name: string;
+  qty: number;
+  price: string;
+  negative: boolean;
+  /** Kept from a scanned line so editing doesn't lose where it came from. */
+  origin?: Pick<BillLine, 'confidence' | 'bbox' | 'source'>;
+}
+
 export interface Person {
   id: Id;
   ownerId: Id;

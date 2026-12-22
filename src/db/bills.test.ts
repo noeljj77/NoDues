@@ -20,6 +20,8 @@ import {
   restoreLineAssignments,
   restorePerson,
   setPersonPaid,
+  saveUnfinished,
+  stillOwes,
   saveBillDetails,
   saveLines,
   savedFriends,
@@ -217,15 +219,26 @@ describe('bills', () => {
     await saveLines(db, typed, [item('Tea', 1, 2000)]);
     const withFriend = await createDraftBill(db);
     await addPersonToBill(db, withFriend, 'Bea');
+    const named = await createDraftBill(db);
+    await saveBillDetails(db, named, { restaurant: 'Barbeque Nation', billedAt: '2026-12-18' });
+    const typing = await createDraftBill(db);
+    await saveUnfinished(db, typing, [
+      {
+        index: 0,
+        line: { id: newId(), kind: 'item', name: 'Naan', qty: 1, price: '', negative: false },
+      },
+    ]);
     const keep = await createDraftBill(db);
 
     expect((await listOpenBills(db)).map((s) => s.bill.id).sort()).toEqual(
-      [typed, withFriend].sort(),
+      [typed, withFriend, named, typing].sort(),
     );
     expect(await purgeEmptyDrafts(db, keep)).toBe(1);
     expect(await loadBill(db, empty)).toBeUndefined();
     expect(await loadBill(db, keep)).toBeDefined();
     expect(await loadBill(db, typed)).toBeDefined();
+    expect(await loadBill(db, named)).toBeDefined();
+    expect((await loadBill(db, typing))?.unfinished).toHaveLength(1);
   });
 
   it('delete everything belonging to a bill', async () => {
@@ -249,40 +262,74 @@ describe('bills', () => {
 });
 
 describe('paying back', () => {
-  async function billForTwo() {
+  /** A ₹90 bill shared by you, Asha and Ravi. Zoya is there but had nothing. */
+  async function billForFour() {
     const billId = await createDraftBill(db);
+    const pizza = item('Pizza', 1, 9000);
+    await saveLines(db, billId, [pizza]);
     const asha = await addPersonToBill(db, billId, 'Asha');
     const ravi = await addPersonToBill(db, billId, 'Ravi');
-    await addPersonToBill(db, billId, 'Zoya');
+    const zoya = await addPersonToBill(db, billId, 'Zoya');
+    const self = (await getSelf(db)).id;
+    await setLineAssignees(db, billId, pizza.id, [self, asha, ravi]);
     await setBillStatus(db, billId, 'sent');
-    return { billId, asha, ravi };
+    return { billId, pizza, asha, ravi, zoya };
   }
+  const status = async (billId: string) => (await load(billId)).bill.status;
 
   it('settles the bill once everyone who owes has paid, and reopens it if unticked', async () => {
-    const { billId, asha, ravi } = await billForTwo();
+    const { billId, asha, ravi } = await billForFour();
     // Zoya owes nothing, so she isn't waited for.
-    const owing = [asha, ravi];
-
-    expect(await setPersonPaid(db, billId, asha, true, owing)).toBe('sent');
-    expect((await load(billId)).people.find((p) => p.id === asha)?.paidAt).toEqual(
-      expect.any(String),
-    );
-    expect(await setPersonPaid(db, billId, ravi, true, owing)).toBe('settled');
+    expect(await setPersonPaid(db, billId, asha, true)).toBe('sent');
+    expect((await load(billId)).people.find((p) => p.id === asha)).toMatchObject({
+      paidAt: expect.any(String) as string,
+      paidPaise: 3000,
+    });
+    expect(await setPersonPaid(db, billId, ravi, true)).toBe('settled');
     expect((await listOpenBills(db)).map((s) => s.bill.id)).toEqual([]);
     expect((await listSettledBills(db)).map((s) => s.bill.id)).toEqual([billId]);
 
-    expect(await setPersonPaid(db, billId, ravi, false, owing)).toBe('sent');
+    expect(await setPersonPaid(db, billId, ravi, false)).toBe('sent');
     expect((await load(billId)).people.find((p) => p.id === ravi)?.paidAt).toBeNull();
     expect(await listSettledBills(db)).toEqual([]);
   });
 
+  it('reopens a settled bill when someone new owes, and settles it when they no longer do', async () => {
+    const { billId, pizza, asha, ravi, zoya } = await billForFour();
+    await setPersonPaid(db, billId, asha, true);
+    await setPersonPaid(db, billId, ravi, true);
+    await setShares(db, billId, pizza.id, zoya, 1);
+    expect(await status(billId)).toBe('sent');
+    await setShares(db, billId, pizza.id, zoya, 0);
+    expect(await status(billId)).toBe('settled');
+  });
+
+  it('reopens a settled bill when a share goes up after it was paid', async () => {
+    const { billId, pizza, asha, ravi } = await billForFour();
+    await setPersonPaid(db, billId, asha, true);
+    await setPersonPaid(db, billId, ravi, true);
+    await saveLines(db, billId, [{ ...pizza, unitPaise: 12000, amountPaise: 12000 }]);
+    expect(await status(billId)).toBe('sent');
+    const paidAsha = (await load(billId)).people.find((p) => p.id === asha);
+    if (!paidAsha) throw new Error('Asha is missing');
+    expect(stillOwes(4000, paidAsha)).toBe(1000);
+    // A lower share is still covered.
+    await saveLines(db, billId, [{ ...pizza, unitPaise: 6000, amountPaise: 6000 }]);
+    expect(await status(billId)).toBe('settled');
+  });
+
   it('lists settled bills newest meal first, with the friends on each', async () => {
-    const older = await createDraftBill(db, new Date('2026-11-02T20:00:00'));
-    const newer = await createDraftBill(db, new Date('2026-12-10T20:00:00'));
-    const bea = await addPersonToBill(db, older, 'Bea');
-    const chetan = await addPersonToBill(db, newer, 'Chetan');
-    await setPersonPaid(db, older, bea, true, [bea]);
-    await setPersonPaid(db, newer, chetan, true, [chetan]);
+    const paidBill = async (billedAt: string, friend: string) => {
+      const billId = await createDraftBill(db, new Date(billedAt));
+      const tea = item('Tea', 1, 2000);
+      await saveLines(db, billId, [tea]);
+      const id = await addPersonToBill(db, billId, friend);
+      await setLineAssignees(db, billId, tea.id, [id]);
+      await setPersonPaid(db, billId, id, true);
+      return billId;
+    };
+    const older = await paidBill('2026-11-02T20:00:00', 'Bea');
+    const newer = await paidBill('2026-12-10T20:00:00', 'Chetan');
 
     const settled = await listSettledBills(db);
     expect(settled.map((s) => [s.bill.id, s.friendNames])).toEqual([

@@ -127,6 +127,7 @@ function columnsOf(table: SyncedTable, row: LocalRow, userId: string): RemoteRow
         person_id: bp.personId,
         position: bp.position,
         paid_at: bp.paidAt,
+        paid_paise: bp.paidPaise ?? null,
       };
     }
     case 'assignments': {
@@ -219,6 +220,7 @@ export function fromRemote(
         personId: str(r.person_id),
         position: num(r.position),
         paidAt: isoOrNull(r.paid_at),
+        ...(r.paid_paise != null && { paidPaise: num(r.paid_paise) }),
       } satisfies BillPersonRecord;
     case 'assignments':
       return {

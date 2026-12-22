@@ -92,8 +92,7 @@ function Results({ loaded }: { loaded: LoadedBill }) {
   const needsDetails = payerUpiId === null || payer.name.trim() === '';
   // Everyone with something to pay; the bill settles once they all have.
   const owing = cards.filter(owesMoney);
-  const paidCount = owing.filter((c) => c.person.paidAt !== null).length;
-  const owingIds = owing.map((c) => c.person.id);
+  const paidCount = owing.filter((c) => c.duePaise === 0).length;
 
   return (
     <Screen title={title} back={back} action={edit}>
@@ -146,7 +145,7 @@ function Results({ loaded }: { loaded: LoadedBill }) {
             <PersonCard
               card={card}
               payerUpiId={payerUpiId}
-              onPaid={(paid) => void setPersonPaid(db, billId, card.person.id, paid, owingIds)}
+              onPaid={(paid) => void setPersonPaid(db, billId, card.person.id, paid)}
             />
           </li>
         ))}
@@ -167,11 +166,14 @@ interface PersonCardProps {
 }
 
 function PersonCard({ card, payerUpiId, onPaid }: PersonCardProps) {
-  const { person, split, isPayer, upiUri, shareText } = card;
+  const { person, split, isPayer, duePaise, upiUri, shareText } = card;
   const name = displayName(person);
   const headingId = `card-${person.id}`;
   const owes = owesMoney(card);
-  const paid = owes && person.paidAt !== null;
+  const paid = owes && duePaise === 0;
+  // The bill changed after they paid, so what they paid isn't their share any more.
+  const paidPaise = person.paidAt === null ? null : (person.paidPaise ?? null);
+  const changed = owes && paidPaise !== null && paidPaise !== split.totalPaise;
 
   return (
     <article aria-labelledby={headingId} className="rounded-card bg-surface p-4">
@@ -191,6 +193,16 @@ function PersonCard({ card, payerUpiId, onPaid }: PersonCardProps) {
         </div>
         <p className="money text-title-1 font-bold">{formatInr(split.totalPaise)}</p>
       </header>
+
+      {changed && (
+        <p className="mt-3 text-subhead text-label-2">
+          Paid <span className="money">{formatInr(paidPaise)}</span> before the bill changed.{' '}
+          <span className="font-semibold text-label">
+            <span className="money">{formatInr(Math.abs(split.totalPaise - paidPaise))}</span>{' '}
+            {duePaise > 0 ? 'left to pay.' : 'more than their share.'}
+          </span>
+        </p>
+      )}
 
       {(split.items.length > 0 || split.chargesPaise !== 0) && (
         <dl className="mt-3 space-y-1 border-t border-separator pt-3 text-subhead">
@@ -224,7 +236,7 @@ function PersonCard({ card, payerUpiId, onPaid }: PersonCardProps) {
           uri={upiUri}
           shareText={shareText}
           name={name}
-          amount={formatInr(split.totalPaise)}
+          amount={formatInr(duePaise)}
           payerUpiId={payerUpiId}
         />
       )}
