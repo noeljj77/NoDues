@@ -7,3 +7,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export function formatDayMonth(date: Date): string {
   return `${String(date.getDate())} ${MONTHS[date.getMonth()] ?? ''}`;
 }
+
+/** "18 Dec 2026", for dates that may be from another year. */
+export function formatDayMonthYear(date: Date): string {
+  return `${formatDayMonth(date)} ${String(date.getFullYear())}`;
+}

@@ -201,7 +201,8 @@ export const editTables = (db: NoDuesDB) => [
 
 const unfinishedKey = (billId: Id) => `unfinished.${billId}`;
 
-async function loadUnfinished(db: NoDuesDB, billId: Id): Promise<UnfinishedLine[]> {
+/** The lines still being typed on a bill. */
+export async function loadUnfinished(db: NoDuesDB, billId: Id): Promise<UnfinishedLine[]> {
   return ((await db.settings.get(unfinishedKey(billId)))?.value ?? []) as UnfinishedLine[];
 }
 

@@ -5,6 +5,7 @@ import { Camera, Keyboard, Receipt } from 'lucide-react';
 import { db } from '../../db/index.ts';
 import { listOpenBills, purgeEmptyDrafts } from '../../db/bills.ts';
 import { BillRow } from './BillRow.tsx';
+import { BackupReminder } from './BackupReminder.tsx';
 import { DeletedBillToast } from './DeletedBillToast.tsx';
 import { Screen } from '../../ui/Screen.tsx';
 import { EmptyState } from '../../ui/EmptyState.tsx';
@@ -27,19 +28,34 @@ function NewBillButtons() {
 
 export function BillsScreen() {
   const bills = useLiveQuery(() => listOpenBills(db), []);
+  const isNew = useLiveQuery(async () => (await db.bills.count()) === 0, []);
   useEffect(() => {
     void purgeEmptyDrafts(db);
   }, []);
 
-  if (bills === undefined) return <Screen title="Bills">{null}</Screen>;
+  if (bills === undefined || isNew === undefined) return <Screen title="Bills">{null}</Screen>;
 
   if (bills.length === 0) {
     return (
       <Screen title="Bills">
-        <EmptyState icon={Receipt} title="No bills yet" actions={<NewBillButtons />}>
+        <EmptyState
+          icon={Receipt}
+          title="No bills yet"
+          actions={
+            <>
+              <NewBillButtons />
+              {isNew && (
+                <Link to="/settings/backup" className={buttonClass('plain')}>
+                  Restore from a backup
+                </Link>
+              )}
+            </>
+          }
+        >
           Photograph a restaurant bill or type it in. NoDues works out everyone’s exact share, tax
           included.
         </EmptyState>
+        <BackupReminder />
         <DeletedBillToast />
       </Screen>
     );
@@ -62,6 +78,7 @@ export function BillsScreen() {
           ))}
         </ul>
       </section>
+      <BackupReminder />
       <DeletedBillToast />
     </Screen>
   );
