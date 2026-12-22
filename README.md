@@ -56,6 +56,7 @@ npm run dev          # http://localhost:5173
 | `npm test`          | Unit tests (Vitest)                              |
 | `npm run test:e2e`  | Browser tests in iPhone WebKit (Playwright)      |
 | `npm run icons`     | Regenerate app icons from `public/icon.svg`      |
+| `npm run check:all` | Every check at once (needs `npm run db:start`)   |
 
 To try it on an iPhone, see [PWA_SETUP.md](PWA_SETUP.md). To deploy, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
