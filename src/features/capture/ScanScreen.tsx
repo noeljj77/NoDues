@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'r
 import { Link, useNavigate } from 'react-router';
 import {
   Camera,
+  Crop,
   FileWarning,
   Images,
   Keyboard,
@@ -24,13 +25,19 @@ import {
 import { Screen } from '../../ui/Screen.tsx';
 import { EmptyState } from '../../ui/EmptyState.tsx';
 import { buttonClass } from '../../ui/button.ts';
+import { useSyncState } from '../../sync/controller.ts';
+import { AdjustPhoto } from './AdjustPhoto.tsx';
+import { editPhoto } from './editPhoto.ts';
 
 type ScanState =
   | { kind: 'pick' }
-  | { kind: 'reading'; photoUrl: string; progress: OcrProgress }
-  | { kind: 'error'; code: OcrErrorCode | 'empty'; message: string; photo: File };
+  | { kind: 'reading'; photo: Blob; photoUrl: string; progress: OcrProgress }
+  | { kind: 'adjust'; photo: Blob }
+  | { kind: 'error'; code: OcrErrorCode | 'empty'; message: string; photo: Blob };
 
 const MB = 1024 * 1024;
+/** The longest side of the photo kept with a bill: sharp enough to zoom in on. */
+const STORED_SIDE = 2000;
 
 function stageText({ stage, done, total, unit }: OcrProgress): { title: string; detail?: string } {
   switch (stage) {
@@ -153,6 +160,7 @@ export function ScanScreen() {
   const [state, setState] = useState<ScanState>({ kind: 'pick' });
   const [firstScan, setFirstScan] = useState(false);
   const reading = useRef<AbortController | null>(null);
+  const { account, backupPhotos } = useSyncState();
   const photoUrl = state.kind === 'reading' ? state.photoUrl : null;
 
   useEffect(() => {
@@ -174,12 +182,14 @@ export function ScanScreen() {
     };
   }, [photoUrl]);
 
-  async function read(file: File) {
+  async function read(file: Blob) {
     reading.current?.abort();
     const controller = new AbortController();
     reading.current = controller;
+    const stopped = () => controller.signal.aborted;
     setState({
       kind: 'reading',
+      photo: file,
       photoUrl: URL.createObjectURL(file),
       progress: { stage: 'preparing' },
     });
@@ -190,7 +200,7 @@ export function ScanScreen() {
           setState((s) => (s.kind === 'reading' ? { ...s, progress } : s));
         },
       });
-      if (controller.signal.aborted) return;
+      if (stopped()) return;
       if (ocr.lines.length === 0) {
         setState({
           kind: 'error',
@@ -200,15 +210,17 @@ export function ScanScreen() {
         });
         return;
       }
+      const stored = await editPhoto(file, { maxSide: STORED_SIDE }).catch(() => file);
+      if (stopped()) return;
       const billId = await createScannedBill(
         db,
-        { blob: file, width: ocr.width, height: ocr.height },
+        { blob: stored, width: ocr.width, height: ocr.height },
         ocr,
         parseBill(ocr.lines),
       );
       await navigate(`/bills/${billId}/lines`, { replace: true });
     } catch (error) {
-      if (controller.signal.aborted) return;
+      if (stopped()) return;
       if (!(error instanceof OcrError))
         console.error(`Reading the bill failed: ${String(error)}`, error);
       const ocrError =
@@ -222,6 +234,19 @@ export function ScanScreen() {
   }
 
   const pick = (file: File) => void read(file);
+  const adjustButton = (photo: Blob) => (
+    <button
+      type="button"
+      className={buttonClass('secondary', 'w-full px-3 whitespace-nowrap')}
+      onClick={() => {
+        reading.current?.abort();
+        setState({ kind: 'adjust', photo });
+      }}
+    >
+      <Crop aria-hidden size={20} />
+      Rotate or crop
+    </button>
+  );
 
   const typeInstead = (
     <Link to="/new/manual" replace className={buttonClass('plain', 'w-full')}>
@@ -230,6 +255,24 @@ export function ScanScreen() {
     </Link>
   );
 
+  if (state.kind === 'adjust') {
+    const { photo } = state;
+    return (
+      <AdjustPhoto
+        photo={photo}
+        onDone={(edited) => void read(edited)}
+        onError={() => {
+          setState({
+            kind: 'error',
+            code: 'unreadable',
+            message: 'This file couldn’t be opened as a photo.',
+            photo,
+          });
+        }}
+      />
+    );
+  }
+
   if (state.kind === 'reading') {
     const { title, detail } = stageText(state.progress);
     return (
@@ -237,16 +280,19 @@ export function ScanScreen() {
         title="Reading the bill"
         back={{ to: '/', label: 'Bills' }}
         footer={
-          <button
-            type="button"
-            className={buttonClass('secondary', 'w-full')}
-            onClick={() => {
-              reading.current?.abort();
-              setState({ kind: 'pick' });
-            }}
-          >
-            Stop reading
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              className={buttonClass('secondary', 'px-3 whitespace-nowrap')}
+              onClick={() => {
+                reading.current?.abort();
+                setState({ kind: 'pick' });
+              }}
+            >
+              Stop reading
+            </button>
+            {adjustButton(state.photo)}
+          </div>
         }
       >
         <div className="relative mx-auto max-w-sm overflow-hidden rounded-card bg-black">
@@ -295,6 +341,7 @@ export function ScanScreen() {
                     {screen.retry}
                   </PhotoButton>
                 )}
+                {(state.code === 'empty' || state.code === 'failed') && adjustButton(state.photo)}
                 {typeInstead}
               </>
             }
@@ -332,7 +379,10 @@ export function ScanScreen() {
       <p className="mt-3 flex gap-2 px-4 text-footnote text-label-2">
         <Lock aria-hidden size={14} className="mt-0.5 shrink-0" />
         <span>
-          NoDues reads the photo on this phone. It’s never uploaded.
+          NoDues reads the photo on this phone.{' '}
+          {account && backupPhotos
+            ? 'It’s then backed up privately to your account.'
+            : 'It’s never uploaded.'}
           {firstScan &&
             ' Your first scan downloads the bill reader (about 27 MB) once; after that, scanning works offline.'}
         </span>

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -153,4 +154,42 @@ test('stopping a scan goes back to the start', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Reading the bill' })).toBeVisible();
   await page.getByRole('button', { name: 'Stop reading' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Scan a bill' })).toBeVisible();
+});
+
+test('a sideways photo can be turned upright and cropped before reading', async ({ page }) => {
+  await page.goto('/new/scan');
+  const upright = readFileSync(photo('clear-bill')).toString('base64');
+  const sideways = await page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+    const canvas = document.createElement('canvas');
+    canvas.width = image.height;
+    canvas.height = image.width;
+    const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+    context.translate(0, image.width);
+    context.rotate(-Math.PI / 2);
+    context.drawImage(image, 0, 0);
+    return canvas.toDataURL('image/jpeg', 0.95).split(',')[1] ?? '';
+  }, upright);
+  await page.getByLabel('Choose from Photos').setInputFiles({
+    name: 'sideways.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.from(sideways, 'base64'),
+  });
+  await page.getByRole('button', { name: 'Rotate or crop' }).click();
+  await page.getByRole('button', { name: 'Rotate' }).click();
+
+  const corner = page.getByRole('button', { name: 'Move the top left corner' });
+  await expect(corner).toBeVisible();
+  const before = await corner.boundingBox();
+  await corner.press('ArrowRight');
+  await expect
+    .poll(async () => (await corner.boundingBox())?.x ?? 0)
+    .toBeGreaterThan(before?.x ?? Infinity);
+
+  await page.getByRole('button', { name: 'Read bill' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Check the bill' })).toBeVisible({
+    timeout: 90_000,
+  });
+  await expect(page.getByText('Lines add up to the printed total')).toBeVisible();
 });

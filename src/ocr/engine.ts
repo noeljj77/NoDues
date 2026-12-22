@@ -6,6 +6,7 @@ import { fitWithin, prepareBill, toGray } from './imagePrep.ts';
 import { modelsCached } from './modelStore.ts';
 import { paddleFileUrls } from './paddle/files.ts';
 import type { ReadRequest, WorkerReply } from './paddle/protocol.ts';
+import { openPhoto } from './openPhoto.ts';
 import type { GrayImage, OcrProgress, OcrResult } from './types.ts';
 
 export type OcrErrorCode = 'unreadable' | 'offline' | 'cancelled' | 'failed';
@@ -30,30 +31,9 @@ export function readerReady(): Promise<boolean> {
   return modelsCached(paddleFileUrls(location.href));
 }
 
-function loadImage(blob: Blob): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(blob);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(img);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('The image could not be decoded.'));
-    };
-    img.src = url;
-  });
-}
-
 /** Decodes the photo (upright, as the camera held it) and shrinks it to at most 1600 px. */
 async function decodePhoto(blob: Blob) {
-  let source: ImageBitmap | HTMLImageElement;
-  try {
-    source = await createImageBitmap(blob);
-  } catch {
-    source = await loadImage(blob);
-  }
+  const source = await openPhoto(blob);
   const { width, height } = fitWithin(source.width, source.height);
   const canvas = document.createElement('canvas');
   canvas.width = width;
