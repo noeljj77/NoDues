@@ -7,6 +7,7 @@ import {
   deleteBill,
   getSelf,
   loadBill,
+  removePersonFromBill,
   restoreBill,
   saveBillDetails,
   saveLines,
@@ -276,6 +277,68 @@ describe('two phones', () => {
     await sync(a);
     expect((await a.db.bills.get(billId))?.restaurant).toBe('From B');
     expect((await b.db.bills.get(billId))?.restaurant).toBe('From B');
+  });
+
+  it('bring a bill back whole when it was paid on one phone and deleted on the other', async () => {
+    const a = await phone();
+    const b = await phone();
+    const { billId, asha } = await makeBill(a);
+    await signIn(a);
+    await signIn(b);
+    const before = await loadBill(b.db, billId);
+
+    await deleteBill(a.db, billId);
+    await setPersonPaid(b.db, billId, asha, true);
+    await sync(a);
+    await sync(b);
+    await sync(a);
+    for (const p of [a, b]) {
+      const bill = await loadBill(p.db, billId);
+      expect(bill?.lines).toEqual(before?.lines);
+      expect(bill?.assignments).toHaveLength(2);
+      expect(bill?.people.map((x) => x.paidAt !== null)).toEqual([false, true]);
+      expect(bill?.bill.status).toBe('settled');
+    }
+  });
+
+  it('keep someone on the bill who was taken off on one phone and given an item on the other', async () => {
+    const a = await phone();
+    const b = await phone();
+    const { billId, asha, selfId } = await makeBill(a);
+    await signIn(a);
+    await signIn(b);
+
+    const [dosa] = (await loadBill(b.db, billId))?.lines ?? [];
+    if (!dosa) throw new Error('line missing');
+    await removePersonFromBill(a.db, billId, asha);
+    await setLineAssignees(b.db, billId, dosa.id, []);
+    await setLineAssignees(b.db, billId, dosa.id, [asha]);
+    await sync(a);
+    await sync(b);
+    await sync(a);
+    for (const p of [a, b]) {
+      const bill = await loadBill(p.db, billId);
+      expect(bill?.people.map((x) => x.id)).toEqual([selfId, asha]);
+      expect(bill?.assignments.map((x) => x.personId)).toEqual([asha]);
+    }
+  });
+
+  it('settle a bill when two friends were ticked off on different phones', async () => {
+    const a = await phone();
+    const b = await phone();
+    const { billId, asha } = await makeBill(a);
+    const ravi = await addPersonToBill(a.db, billId, 'Ravi');
+    const [dosa] = (await loadBill(a.db, billId))?.lines ?? [];
+    if (!dosa) throw new Error('line missing');
+    await setLineAssignees(a.db, billId, dosa.id, [asha, ravi]);
+    await signIn(a);
+    await signIn(b);
+    await setPersonPaid(a.db, billId, asha, true);
+    await setPersonPaid(b.db, billId, ravi, true);
+    await sync(a);
+    await sync(b);
+    await sync(a);
+    for (const p of [a, b]) expect((await p.db.bills.get(billId))?.status).toBe('settled');
   });
 
   it('never see another account', async () => {

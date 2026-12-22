@@ -169,7 +169,9 @@ async function onSession(event: string, session: Session | null) {
 async function remote(): Promise<SyncRemote | null> {
   if (!state.account) return null;
   const c = await client();
-  const { data } = await c.auth.getSession();
+  const { data, error } = await c.auth.getSession();
+  // The sign-in couldn't be renewed because the server wasn't reached. It's still good.
+  if (error?.name === 'AuthRetryableFetchError') throw new RemoteError('offline', error.message);
   if (data.session?.user.id !== state.account.userId) return null;
   const { supabaseRemote } = await import('./supabaseRemote.ts');
   return supabaseRemote(c, state.account.userId);

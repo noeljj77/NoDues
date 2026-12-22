@@ -13,6 +13,7 @@ type AuthListener = (event: string, session: FakeSession) => void;
 const fake = vi.hoisted(() => {
   const f = {
     session: null as FakeSession,
+    sessionError: null as { name: string; message: string } | null,
     listeners: [] as AuthListener[],
     server: null as MemoryServer | null,
     emit(event: string, session: FakeSession) {
@@ -24,7 +25,11 @@ const fake = vi.hoisted(() => {
           f.listeners.push(listener);
           return { data: { subscription: { unsubscribe() {} } } };
         },
-        getSession: () => Promise.resolve({ data: { session: f.session } }),
+        getSession: () =>
+          Promise.resolve({
+            data: { session: f.sessionError ? null : f.session },
+            error: f.sessionError,
+          }),
         signOut() {
           f.session = null;
           f.emit('SIGNED_OUT', null);

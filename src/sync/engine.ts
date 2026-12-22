@@ -1,5 +1,5 @@
 import type { IndexableType, Table } from 'dexie';
-import { nameKey } from '../db/bills.ts';
+import { editTables, nameKey, refreshStatus } from '../db/bills.ts';
 import { chunks } from '../lib/chunks.ts';
 import type { NoDuesDB, PersonRecord, PhotoRecord } from '../db/schema.ts';
 import {
@@ -49,6 +49,8 @@ export interface SyncReport {
 const CURSORS_KEY = 'sync.cursors';
 const UPSERT_BATCH = 200;
 const PULL_PAGE = 500;
+// Photos are held in memory while they move, so only a few go at a time.
+const PHOTO_BATCH = 4;
 /**
  * Each pull goes back this far before the newest change it last saw, in case a write that
  * started earlier finished later. Rows fetched twice are written twice, which changes nothing.
@@ -194,7 +196,7 @@ export async function push(
     if (isPhotos && !backupPhotos) {
       sent.push(...upserts);
     } else {
-      for (const batch of chunks(upserts, UPSERT_BATCH)) {
+      for (const batch of chunks(upserts, isPhotos ? PHOTO_BATCH : UPSERT_BATCH)) {
         if (isPhotos) {
           const photos = await db.photos.bulkGet(batch.map((e) => String(e.key)));
           batch.forEach((e, i) => rowOf.set(e.id, photos[i] as AnyRow | undefined));
@@ -208,10 +210,11 @@ export async function push(
           async (group) => {
             const groupRows = group.map((e) => rowOf.get(e.id) as AnyRow);
             if (isPhotos) {
-              for (const row of groupRows) {
-                const photo = row as unknown as PhotoRecord;
-                await remote.putPhoto(photoPath(remote.userId, photo.id), photo.bytes, photo.type);
-              }
+              await Promise.all(
+                (groupRows as unknown as PhotoRecord[]).map((photo) =>
+                  remote.putPhoto(photoPath(remote.userId, photo.id), photo.bytes, photo.type),
+                ),
+              );
             }
             await remote.upsert(
               remoteTable,
@@ -233,6 +236,46 @@ export async function push(
 
 type Cursors = Partial<Record<SyncedTable, string>>;
 
+/** Every row belonging to a bill, as outbox keys. */
+async function rowsOfBill(raw: NoDuesDB, billId: string): Promise<[SyncedTable, RowKey][]> {
+  const own = <T extends object>(table: Table<T>) => table.where('billId').equals(billId);
+  const [lines, people, assignments, photos] = await Promise.all([
+    own(raw.billLines).primaryKeys(),
+    own(raw.billPeople).primaryKeys(),
+    own(raw.assignments).primaryKeys(),
+    own(raw.photos).primaryKeys(),
+  ]);
+  return [
+    ['bills', billId],
+    ...lines.map((k): [SyncedTable, RowKey] => ['billLines', k as RowKey]),
+    ...people.map((k): [SyncedTable, RowKey] => ['billPeople', k as RowKey]),
+    ...assignments.map((k): [SyncedTable, RowKey] => ['assignments', k as RowKey]),
+    ...photos.map((k): [SyncedTable, RowKey] => ['photos', k as RowKey]),
+  ];
+}
+
+/**
+ * Bills deleted on another phone. One changed here since is kept, and all of it is queued so the
+ * account gets it back whole. Any other goes with everything on it, including rows the other
+ * phone never knew about.
+ */
+async function applyDeletedBills(raw: NoDuesDB, page: RemoteRow[]): Promise<void> {
+  for (const id of page.filter((r) => r.deleted_at).map((r) => String(r.id))) {
+    await raw.transaction('rw', [...SYNC_ORDER.map((t) => raw.table(t)), raw.outbox], async () => {
+      if (!(await raw.bills.get(id))) return;
+      const rows = await rowsOfBill(raw, id);
+      if (await raw.outbox.get(outboxId('bills', id))) {
+        await raw.outbox.bulkPut(rows.map(([table, key]) => outboxEntry(table, key)));
+        return;
+      }
+      for (const [table, key] of rows) {
+        await rowsOf(raw, table).delete(key);
+        await raw.outbox.delete(outboxId(table, key));
+      }
+    });
+  }
+}
+
 /** Writes rows from the account, except any this phone has changed and not yet sent. */
 async function applyRows(
   raw: NoDuesDB,
@@ -246,12 +289,15 @@ async function applyRows(
   if (table === 'photos') {
     const live = page.filter((r) => !r.deleted_at).map((r) => String(r.id));
     const have = new Set(await raw.photos.where(':id').anyOf(live).primaryKeys());
-    for (const id of live) {
-      if (have.has(id)) continue;
-      const got = await remote.getPhoto(photoPath(remote.userId, id));
-      if (got) bytes.set(id, got);
-    }
+    await Promise.all(
+      live.map(async (id) => {
+        if (have.has(id)) return;
+        const got = await remote.getPhoto(photoPath(remote.userId, id));
+        if (got) bytes.set(id, got);
+      }),
+    );
   }
+  if (table === 'bills') await applyDeletedBills(raw, page);
   const rows = rowsOf(raw, table);
   return raw.transaction('rw', rows, raw.outbox, async () => {
     const keys = page.map((r) => localKey(table, r));
@@ -279,33 +325,44 @@ async function applyRows(
   });
 }
 
-/** Fetches everything changed in the account since the last pull. Returns rows per table. */
-export async function pull(
-  raw: NoDuesDB,
-  remote: SyncRemote,
-): Promise<Partial<Record<SyncedTable, number>>> {
+export interface Pulled {
+  /** Rows received, per table. */
+  counts: Partial<Record<SyncedTable, number>>;
+  /** Bills that had anything change. */
+  billIds: Set<string>;
+}
+
+/** Fetches everything changed in the account since the last pull. */
+export async function pull(raw: NoDuesDB, remote: SyncRemote): Promise<Pulled> {
   const cursors = ((await raw.settings.get(CURSORS_KEY))?.value ?? {}) as Cursors;
-  const received: Partial<Record<SyncedTable, number>> = {};
+  const counts: Pulled['counts'] = {};
+  const billIds = new Set<string>();
   for (const table of SYNC_ORDER) {
     const last = cursors[table];
+    const size = table === 'photos' ? PHOTO_BATCH : PULL_PAGE;
     let since = last ? new Date(Date.parse(last) - PULL_OVERLAP_MS).toISOString() : null;
     let newest = last;
     for (;;) {
-      const page = await remote.changedSince(REMOTE_TABLE[table], since, PULL_PAGE);
-      received[table] = (received[table] ?? 0) + (await applyRows(raw, remote, table, page));
+      const page = await remote.changedSince(REMOTE_TABLE[table], since, size);
+      counts[table] = (counts[table] ?? 0) + (await applyRows(raw, remote, table, page));
+      for (const r of page) {
+        const billId = table === 'bills' ? r.id : r.bill_id;
+        if (typeof billId === 'string') billIds.add(billId);
+      }
       const end = page.at(-1)?.changed_at;
       if (typeof end === 'string') {
         since = end;
-        if (!newest || Date.parse(end) > Date.parse(newest)) newest = end;
+        if (!newest || Date.parse(end) > Date.parse(newest)) {
+          newest = end;
+          // Saved page by page, so a pull cut short carries on from here.
+          cursors[table] = newest;
+          await raw.settings.put({ key: CURSORS_KEY, value: cursors });
+        }
       }
-      if (page.length < PULL_PAGE) break;
-    }
-    if (newest && newest !== last) {
-      cursors[table] = newest;
-      await raw.settings.put({ key: CURSORS_KEY, value: cursors });
+      if (page.length < size) break;
     }
   }
-  return received;
+  return { counts, billIds };
 }
 
 /** Moves everything of `from`'s onto `into`, then deletes `from`. */
@@ -323,7 +380,9 @@ async function mergePerson(db: NoDuesDB, from: PersonRecord, into: PersonRecord)
     await db.billPeople.delete([bp.billId, from.id]);
     const there = await db.billPeople.get([bp.billId, into.id]);
     if (!there) await db.billPeople.add({ ...bp, personId: into.id });
-    else if (!there.paidAt && bp.paidAt) await db.billPeople.update(there, { paidAt: bp.paidAt });
+    else if (!there.paidAt && bp.paidAt) {
+      await db.billPeople.update(there, { paidAt: bp.paidAt, paidPaise: bp.paidPaise ?? null });
+    }
   }
   for (const a of await db.assignments.where('personId').equals(from.id).toArray()) {
     await db.assignments.delete([a.lineId, from.id]);
@@ -368,23 +427,43 @@ export async function mergeDuplicatePeople(db: NoDuesDB): Promise<number> {
   );
 }
 
-/** Sends this phone's changes, fetches the account's, and tidies up duplicates. */
+/**
+ * Changes made to one bill on two phones can each be fine and still not fit together. Puts back
+ * anyone who was taken off the bill on one phone and given an item on the other, and works out
+ * again whether everyone has paid.
+ */
+async function repairBills(db: NoDuesDB, billIds: Iterable<string>): Promise<void> {
+  for (const billId of billIds) {
+    await db.transaction('rw', [...editTables(db), db.settings, db.outbox], async () => {
+      if (!(await db.bills.get(billId))) return;
+      const people = await db.billPeople.where('billId').equals(billId).toArray();
+      const on = new Set(people.map((bp) => bp.personId));
+      let position = Math.max(-1, ...people.map((bp) => bp.position)) + 1;
+      for (const { personId } of await db.assignments.where('billId').equals(billId).toArray()) {
+        if (on.has(personId)) continue;
+        on.add(personId);
+        await db.billPeople.add({ billId, personId, position: position++, paidAt: null });
+      }
+      await refreshStatus(db, billId);
+    });
+  }
+}
+
+/**
+ * Fetches the account's changes, settles any that clash with this phone's, then sends this
+ * phone's. Fetching first is what shows that a bill changed here was deleted elsewhere.
+ */
 export async function syncOnce(
   { db, raw }: SyncDbs,
   remote: SyncRemote,
   options: SyncOptions,
 ): Promise<SyncReport> {
-  const first = await push(db, remote, options);
-  const pulled = await pull(raw, remote);
-  const received = Object.values(pulled).reduce((a, b) => a + b, 0);
-  let { sent, refused } = first;
+  const { counts, billIds } = await pull(raw, remote);
   // Duplicates only appear when people arrive from another phone.
-  if (pulled.people && (await mergeDuplicatePeople(db)) > 0) {
-    const again = await push(db, remote, options);
-    sent += again.sent;
-    refused = again.refused;
-  }
-  return { sent, refused, received };
+  if (counts.people) await mergeDuplicatePeople(db);
+  await repairBills(db, billIds);
+  const { sent, refused } = await push(db, remote, options);
+  return { sent, refused, received: Object.values(counts).reduce((a, b) => a + b, 0) };
 }
 
 /** Empties the phone, as after signing out. */
