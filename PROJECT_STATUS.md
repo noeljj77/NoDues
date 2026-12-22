@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 22 December 2026_
+_Last updated: 23 December 2026_
 
 | Phase                       | Status                                       |
 | --------------------------- | -------------------------------------------- |
@@ -10,8 +10,15 @@ _Last updated: 22 December 2026_
 | 4. OCR                      | Done, waiting for the iPhone 12 speed check  |
 | 5. Parser and review screen | Done, waiting for real bill photos           |
 | 6. Polish                   | Done, waiting for VoiceOver and speed checks |
-| 7. Accounts and sync        | Done, waiting for your Supabase project      |
+| 7. Accounts and sync        | Done, switched off (the app is local-only)   |
 | 8. Showcase                 | Next                                         |
+
+## Backup file
+
+- **Settings → Back up and restore** saves bills, friends, payment details and photos as one .zip, and adds the missing bills from one. The Bills tab links to it on a new phone.
+- **Reminder** on the Bills tab when changed bills have gone two weeks without a backup. Not now puts it off for two more.
+
+Still to check on a real iPhone: saving the file to iCloud Drive from the share sheet, and restoring it.
 
 ## Fixes before Phase 8
 
@@ -178,7 +185,8 @@ Acceptance:
 - **Deleting a friend keeps their record, hidden**, so past bills still show their name. Adding the same name to a new bill brings them back.
 - **A friend's UPI ID is only for your records.** Payments always go to the payer's UPI ID.
 - **A bill settles when everyone with something to pay has paid.** Friends who owe ₹0 aren't waited for.
-- **Backup and restore (.zip with photos) is not built.** With an account, the account is the backup. Exporting to files (CSV and a .zip) belongs with the brief's later Export feature. PRIVACY.md says so.
+- **NoDues is local-only for now.** Sync is built and tested but stays switched off, because there's no Supabase project for it. The backup file is how bills survive a lost phone. CSV export still belongs with the later Export feature.
+- **Restoring never overwrites.** Bills already on the phone are left alone. A backup friend is joined to one here with the same name unless their UPI IDs differ, and someone else's backup never becomes this phone's "you".
 - **Test bills are invented, not real photos**, so the public repo holds no one's real bill. They cover the layouts and damage the brief lists.
 - **On bills that print paise, a bare whole number is not read as money above the items** (table numbers, pincodes), unless the items themselves are in whole rupees.
 - **Reviewing and editing share one screen**: scanned bills open on the same items screen as typed ones, with the photo, notes and total check added.
@@ -207,9 +215,9 @@ Acceptance:
 7. Turn on VoiceOver and go through scan, review, people, assign, pay cards and marking paid.
 8. Scan 15 or more real restaurant bills and note which lines needed fixing. Send the photos only if you're happy for them to be public.
 
-## Your to-dos for accounts
+## If you turn on accounts later
 
-Sync stays hidden until these are done; the app works fully without them. DEPLOYMENT.md has the details.
+Not needed for the local-only app. Sync stays hidden until these are done. DEPLOYMENT.md has the details.
 
 1. Create a Supabase project. Put its URL and anon (publishable) key in `.env.local` and in Vercel as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. Never the service-role key.
 2. In Authentication → Emails, paste `supabase/templates/sign-in-code.html` into the Magic Link and Confirm signup templates.

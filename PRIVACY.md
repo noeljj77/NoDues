@@ -1,6 +1,6 @@
 # Privacy
 
-NoDues is built so that your bills stay yours.
+NoDues is built so that your bills stay yours. Everything is kept on your phone. There is no account unless whoever hosts the app has connected a database for sync, described [below](#accounts-and-sync-optional-off-by-default).
 
 ## What stays on your phone
 
@@ -19,9 +19,9 @@ NoDues is built so that your bills stay yours.
 
 After the app is installed, it works with no network. Without an account, the only network requests are loading the app itself and downloading the text-recognition models on the first scan. Neither includes anything about your bills.
 
-## Accounts and sync (optional)
+## Accounts and sync (optional, off by default)
 
-You can sign in from Settings, with Google or a code sent to your email, to keep your bills and friends on all your devices. NoDues works fully without an account.
+This applies only where sync has been set up; otherwise Settings shows no sign-in and none of this happens. Where it has, you can sign in from Settings, with Google or a code sent to your email, to keep your bills and friends on all your devices. NoDues works fully without an account.
 
 When you sign in:
 
@@ -33,4 +33,10 @@ When you sign in:
 
 ## Backups
 
-Without an account, your data lives only on your phone. With an account, your account is the backup: sign in on a new phone and everything comes back (photos too, if photo backup is on). A file export (CSV, and a .zip with photos) is planned with the other export features.
+Your data lives only on your phone, so it goes if the phone is lost, the app is deleted or its website data is cleared. **Settings → Back up and restore** saves everything in one .zip file.
+
+- The file is made on your phone and goes only where you save or send it.
+- It isn't encrypted. It holds your bills, photos, friends' names and UPI IDs, so keep it somewhere private.
+- Restoring adds the bills that aren't on the phone. Bills already there are never changed.
+
+With an account, your account is a backup too (photos included, if photo backup is on).

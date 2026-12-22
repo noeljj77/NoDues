@@ -9,7 +9,7 @@ NoDues is a static site: `npm run build` writes everything to `dist/`. It is hos
    - Build command: `npm run build`
    - Output directory: `dist`
    - Node.js version: 22.x
-3. No environment variables are needed yet.
+3. Leave the environment variables empty. NoDues then runs entirely on the phone.
 4. Deploy. Every push to `main` deploys to production; other branches get preview URLs.
 
 [`vercel.json`](vercel.json) does three things:
@@ -24,7 +24,7 @@ The service worker updates itself: when a new version is deployed, an open app d
 
 ## Supabase (accounts and sync)
 
-Optional: without these variables the app runs with no sign-in.
+Optional, and off unless you do this: without these variables the app keeps everything on the phone and shows no sign-in.
 
 1. Create a Supabase project. Put its URL and anon (publishable) key in Vercel's environment variables as `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see [`.env.example`](.env.example)), and in `.env.local` for development. Never add the service-role or secret key: the app refuses to start with one.
 2. Apply the database: `npx supabase login`, `npx supabase link --project-ref <ref>`, then `npx supabase db push`.
