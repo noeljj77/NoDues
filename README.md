@@ -4,7 +4,7 @@ Snap a restaurant bill, tap who had what, and send everyone an exact UPI request
 
 No dues left hanging.
 
-> **Status:** early development. The app shell installs to the iPhone Home Screen and works offline; bill splitting is being built. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
+> **Status:** scanning, splitting, UPI pay cards, history and optional sync all work. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## Why
 
@@ -14,13 +14,11 @@ NoDues reads the bill on your phone, lets you tap who shared each item, spreads 
 
 ## Features
 
-Planned for the first release:
-
-- **Scan or type a bill.** The photo is read on your phone; it is never uploaded.
+- **Scan or type a bill.** The photo is read on your phone, and never uploaded unless you turn on photo backup. Turn or crop it if it was taken sideways.
 - **Fix anything that was misread.** Tap a line to see where it came from on the photo; the app warns when lines don't add up to the printed total.
 - **Tap who had what.** Equal split by default, split by units (3 rotis: 2 to Arjun, 1 to Meera), or custom shares.
 - **Exact to the paisa.** Everyone's amounts always add up to the bill total.
-- **Pay cards.** Each friend gets their amount, an itemised breakdown, a UPI QR code, a Pay with UPI link and share text.
+- **Pay cards.** Each friend gets their amount, an itemised breakdown, a UPI QR code to scan or send as a picture, a Pay with UPI link and share text.
 - **Paid tracking and history.** Tick people off as they pay; settled bills move to History.
 - **Works offline, no account.** Everything is stored on your phone.
 - **Optional sync.** Sign in with Google or an emailed code to keep bills and friends on all your devices. Bill photos stay on the phone unless you turn on photo backup.
@@ -28,8 +26,8 @@ Planned for the first release:
 ## Your money and privacy
 
 - NoDues **never moves money**, never sees your bank details and **never asks for your UPI PIN**. Friends pay you in their own UPI app.
-- Bill photos and the text read from them **stay on your phone**. There is no OCR server and no analytics.
-- Friends' names and UPI IDs are stored only on the payer's phone. Friends never need the app.
+- Bill photos and the text read from them **stay on your phone** unless you turn on photo backup. There is no OCR server and no analytics.
+- Friends' names and UPI IDs are stored only on the payer's phone, and in their account if they sign in. Friends never need the app.
 
 More in [PRIVACY.md](PRIVACY.md).
 

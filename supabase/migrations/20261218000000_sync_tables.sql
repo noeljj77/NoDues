@@ -87,7 +87,7 @@ create table public.assignments (
 );
 
 -- Only for bills whose photo is backed up (off by default). The photo itself is in the
--- bill-photos bucket at <owner id>/<bill id>.jpg.
+-- bill-photos bucket at <owner id>/<photo id>.jpg.
 create table public.photos (
   id uuid primary key,
   bill_id uuid not null references public.bills (id) on delete cascade,

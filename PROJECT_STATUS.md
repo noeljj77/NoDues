@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 19 December 2026_
+_Last updated: 22 December 2026_
 
 | Phase                       | Status                                       |
 | --------------------------- | -------------------------------------------- |
@@ -12,6 +12,21 @@ _Last updated: 19 December 2026_
 | 6. Polish                   | Done, waiting for VoiceOver and speed checks |
 | 7. Accounts and sync        | Done, waiting for your Supabase project      |
 | 8. Showcase                 | Next                                         |
+
+## Fixes before Phase 8
+
+A full check of the app, with a test for each fix that can be tested without a phone:
+
+- **Bills and payments**: a line with no price no longer stops the others from saving, and is still there when you come back. A settled bill opens again when an edit means someone still owes. Cards remember what a friend paid, so if the bill changes they ask only for what's left.
+- **Reading bills**: dishes with a charge's name in them (RO Water, Vat 69), quantities with decimals, a rate printed before the quantity, serial numbers, whole-rupee totals and a tax summary below the total. The bill's own date is used.
+- **Sync**: the phone fetches before it sends. A bill edited on one phone and deleted on another comes back whole, and someone taken off a bill on one phone but given an item on the other stays on it. Photos move four at a time. No connection no longer shows as "sign in again".
+- **Screens**: unfinished bills can be deleted, sideways photos can be turned and cropped, QR codes can be sent as a picture, and a screen that fails to load offers to reload. Undo when assigning items keeps later changes.
+- **Privacy**: the photo kept with a bill is a new JPEG without location or camera details. The wording about where data is kept changes when you're signed in.
+- **Checks**: `npm run check:all` runs everything.
+
+New database migration: `20261222000000_paid_amount.sql`. It must be in your Supabase project (`supabase db push`) before anyone signs in with this version.
+
+Still to check on a real iPhone: sharing the QR picture to WhatsApp, and dragging the crop corners.
 
 ## Phase 1: Scaffold
 

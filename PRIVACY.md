@@ -4,9 +4,9 @@ NoDues is built so that your bills stay yours.
 
 ## What stays on your phone
 
-- **Bill photos.** They are read on the phone itself. There is no OCR service, and photos are never uploaded.
+- **Bill photos.** They are read on the phone itself. There is no OCR service, and photos are never uploaded unless you sign in and turn on photo backup (below). The copy kept with a bill is a new, smaller JPEG without the location or camera details of the original.
 - **Everything you enter.** Bills, items, people, UPI IDs and who has paid are stored in your browser's IndexedDB on your phone. With no account, nothing else ever sees them.
-- **Friends' details.** Names and UPI IDs are stored only on the payer's phone. Friends never need the app or an account.
+- **Friends' details.** Names and UPI IDs are stored only on the payer's phone, and in the payer's own account if they sign in. Friends never need the app or an account.
 
 ## What NoDues never does
 
