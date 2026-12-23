@@ -11,9 +11,22 @@ _Last updated: 23 December 2026_
 | 5. Parser and review screen | Done, waiting for real bill photos           |
 | 6. Polish                   | Done, waiting for VoiceOver and speed checks |
 | 7. Accounts and sync        | Done, switched off (the app is local-only)   |
-| 8. Showcase                 | Next                                         |
+| 8. Showcase                 | Done, waiting for your review                |
 
 The app is live at <https://no-dues-two.vercel.app>. Every push to `main` updates it.
+
+## Phase 8: showcase
+
+- README with a demo, light and dark screenshots, install and first-bill steps, and how the split maths works. `node scripts/make-showcase.mjs` remakes the pictures from the real app and a made-up bill.
+- Version 1.0.0.
+
+Acceptance:
+
+- [ ] Someone new can install and use it from the README alone. Needs a try by someone who hasn't seen it.
+
+## First real receipt
+
+A supermarket receipt from the UAE read none of its items. Fixed: a tax code after the price ("4.49 T"), TOT as a total, phone numbers and card payments taken as items, a date run into its label, and stray characters after the shop's name. A bill in another currency now shows a warning on the check screen and the pay cards, because every price and UPI request is in rupees.
 
 ## Backup file
 
@@ -225,7 +238,3 @@ Not needed for the local-only app. Sync stays hidden until these are done. DEPLO
 3. In Authentication → URL Configuration, set the Site URL to the Vercel URL and add `https://<your-domain>/settings/account` and `http://localhost:5173/settings/account` to the redirect URLs.
 4. Create a Google OAuth web client (the Vercel URL as a JavaScript origin, `https://<ref>.supabase.co/auth/v1/callback` as the redirect URI) and turn on the Google provider in Supabase with its client ID and secret.
 5. Apply the database: `npx supabase login`, `npx supabase link --project-ref <ref>`, then `npx supabase db push`.
-
-## Next: Phase 8
-
-Showcase: README with real screenshots, a demo GIF, a "how the split maths works" section, and a v1.0 release.
