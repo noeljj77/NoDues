@@ -29,6 +29,7 @@ import { Toast } from '../../ui/Toast.tsx';
 import { buttonClass } from '../../ui/button.ts';
 import type { PhotoBox } from '../capture/BillPhoto.tsx';
 import { DeleteBillButton } from './DeleteBillButton.tsx';
+import { CurrencyNotice } from './CurrencyNotice.tsx';
 import { PhotoStrip } from './PhotoStrip.tsx';
 import { PhotoViewer } from './PhotoViewer.tsx';
 import { WithBill } from './useBill.tsx';
@@ -312,6 +313,7 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
           backupReader={loaded.bill.ocrEngine === 'tesseract'}
         />
       )}
+      <CurrencyNotice photoId={photoId} />
 
       <section className="mt-2">
         <ul className="divide-y divide-separator overflow-hidden rounded-card bg-surface">

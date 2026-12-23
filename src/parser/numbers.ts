@@ -24,7 +24,7 @@ const lookalikes: Record<string, string> = {
   s: '5',
 };
 
-const currency = /^(?:rs\.?|inr|₹)/i;
+const currency = /^(?:rs\.?|inr|₹|[$€£]|aed|dhs?\.?)(?![a-z])/i;
 const dash = /[-−–—]/;
 
 /**

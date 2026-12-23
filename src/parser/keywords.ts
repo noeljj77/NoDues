@@ -97,6 +97,7 @@ const phrases: [LineRole, string[]][] = [
       'net total',
       'payable',
       'total',
+      'tot',
     ],
   ],
   [
@@ -150,6 +151,12 @@ const phrases: [LineRole, string[]][] = [
       'cash',
       'change',
       'card',
+      'credit card',
+      'debit card',
+      'eft',
+      'auth',
+      'trn',
+      'call',
       'upi',
       'paid',
       'tendered',
@@ -168,7 +175,7 @@ const rules = phrases.map(([role, list]) => ({
 
 /** Words that go with a charge or a total without making it a dish: "VAT 20% on Liquor". */
 const fillerWords =
-  'charge charges fee fees tax taxes on at of for and & rs inr no amt amount value total food liquor bar beverage beverages kitchen incl inclusive included extra';
+  'charge charges fee fees tax taxes on at of for and & rs inr no amt amount value total food liquor bar beverage beverages kitchen incl inclusive included extra aed dhs';
 const chargeWords = new Set([
   ...fillerWords.split(' '),
   ...phrases.flatMap(([, list]) => list.flatMap((phrase) => phrase.split(' '))),
@@ -185,6 +192,7 @@ const dishes = [
   'less ice',
   'welcome drink',
   'date shake',
+  'tater tot',
 ].map((dish) => dish.split(' '));
 
 /** True when the line has a word no charge, total or footer line would have: "Tip Top Ice Cream". */
@@ -238,7 +246,8 @@ export function roleOf(words: readonly string[]): LineRole | null {
   return null;
 }
 
-const datePattern = /\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{1,2}:\d{2}\b/;
+// The reader can run a label into the date: "DATE12/12/26".
+const datePattern = /(?:^|\D)\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{1,2}:\d{2}\b/;
 const monthPattern =
   /\b\d{1,2}[ -](?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[ -]\d{2,4}\b/i;
 
@@ -246,7 +255,7 @@ const months = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 
 /** The date on a line as yyyy-mm-dd, read day first as Indian bills print it, or null. */
 export function readDate(text: string): string | null {
-  const numeric = /\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})\b/.exec(text);
+  const numeric = /(?:^|\D)(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})\b/.exec(text);
   const named = /\b(\d{1,2})[ -]([a-z]{3})[a-z]*[ -,]+(\d{4}|\d{2})\b/i.exec(text);
   const [, d, m, y] = numeric ?? named ?? [];
   if (!d || !m || !y) return null;

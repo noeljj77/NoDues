@@ -8,7 +8,9 @@ import {
   roleOf,
   type LineRole,
 } from './keywords.ts';
+import { foreignCurrency } from './currency.ts';
 import { isDecimalQuantity, isQuantity, readNumber, type BillNumber } from './numbers.ts';
+import { checkTotal } from './total.ts';
 import type { LineFlag, ParsedBill, ParsedLine, ReadLine } from './types.ts';
 
 /** Below this, a word or number is marked as worth checking. */
@@ -58,8 +60,13 @@ function tokensOf(line: ReadLine): Token[] {
 /** A whole word of punctuation, like ":" or "-", which says nothing. "&" is kept. */
 const isPunctuation = (token: Token) => !/[\p{L}\p{N}&]/u.test(token.text);
 
+/** A tax code or currency printed after the amount: "4.49 T", "12.00 AED". */
+const isAfterAmount = (token: Token) => /^(?:[a-z]|aed|dhs?|inr|rs)[*#.]?$/i.test(token.text);
+
 function rowOf(line: ReadLine): Row {
   const tokens = tokensOf(line).filter((token) => !isPunctuation(token) || token.separator);
+  const lastToken = tokens.at(-1);
+  if (lastToken && isAfterAmount(lastToken) && tokens.at(-2)?.number?.decimals) tokens.pop();
   let split = tokens.length;
   while (split > 0) {
     const token = tokens[split - 1];
@@ -109,6 +116,18 @@ function tidyName(words: readonly string[], titleCase: boolean): string {
       /(^|[\s(&/-])(\p{L})/gu,
       (_, before: string, letter: string) => before + letter.toUpperCase(),
     );
+}
+
+/**
+ * The words of the bill's name. When a logo or another script was hard to read, the scraps after
+ * the name ("Carrefour m 39 ,L") are dropped.
+ */
+function nameWords(head: readonly Token[]): string[] {
+  const unsure = minConfidence(head) < UNSURE;
+  const isScrap = (token: Token) => unsure && token.text.replace(/[^\p{L}]/gu, '').length <= 2;
+  let end = head.length;
+  while (end > 1 && head.slice(end - 1).every(isScrap)) end -= 1;
+  return head.slice(0, head.length - end >= 2 ? end : head.length).map((token) => token.text);
 }
 
 interface ItemNumbers {
@@ -417,10 +436,7 @@ export function parseBill(lines: readonly ReadLine[]): ParsedBill {
         index < 4 &&
         letters.length >= 3
       ) {
-        restaurant = tidyName(
-          row.head.map((token) => token.text),
-          true,
-        );
+        restaurant = tidyName(nameWords(row.head), true);
       }
       return;
     }
@@ -466,8 +482,12 @@ export function parseBill(lines: readonly ReadLine[]): ParsedBill {
 
   // Charges below the last total are usually a tax summary, already counted above. New kinds of
   // charge mean the total was a subtotal, with no grand total printed.
+  // Outside India, prices already include VAT.
+  const taxIncluded =
+    foreignCurrency(lines) !== null &&
+    checkTotal(parsedPaise(), printedTotalPaise).status === 'match';
   const extra = late.filter(
-    (line) => line.amountPaise !== 0 && !parsed.some((p) => p.kind === line.kind),
+    (line) => !taxIncluded && line.amountPaise !== 0 && !parsed.some((p) => p.kind === line.kind),
   );
   if (extra.length > 0) {
     parsed.push(...extra);

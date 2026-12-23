@@ -1,5 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { foreignCurrency } from './currency.ts';
 import { parseBill } from './parseBill.ts';
 import type { ReadLine } from './types.ts';
 
@@ -357,5 +358,56 @@ describe('awkward bills', () => {
     expect(bill('5 Dec 26 8:14 pm', dal).billedOn).toBe('2026-12-05');
     expect(bill('Date: 31/02/2026', dal).billedOn).toBeNull();
     expect(bill(dal).billedOn).toBeNull();
+  });
+});
+
+describe('a supermarket receipt from the UAE', () => {
+  // Laid out like a real one, with the store, numbers and prices made up.
+  const receipt = `
+    Sunmart m 39 ,L
+    Al Example Street
+    TRN:100000000000003
+    FOR INQUIRIES CALL 800 1 23 45
+    TAX INVOICE
+    330
+    1× COLD COFFEE CAN 6.25 T
+    2x WATER 500ML 3.00 T
+    AED# TOT 9.25
+    CARD NO: 400000******0000
+    AUTH:123456 12345678 100000012345
+    AED EFT Credit Card 9.25
+    AED CHANGE 00
+    VAT% AMOUNT(eXCI VAT) VAT AMOUNT
+    5% 8.81 44
+    TOTAL ITEMS 3
+    10:15 0882 04 0145 104
+    DATE05/11/26`;
+
+  it('finds only the items, the total and the date', () => {
+    const bill = parseBill(read(receipt, 0.75));
+    expect(bill.restaurant).toBe('Sunmart');
+    expect(bill.lines).toEqual([
+      expect.objectContaining({ kind: 'item', name: 'Cold Coffee Can', qty: 1, amountPaise: 625 }),
+      expect.objectContaining({ kind: 'item', name: 'Water 500ml', qty: 2, amountPaise: 300 }),
+    ]);
+    expect(bill.printedTotalPaise).toBe(925);
+    expect(bill.billedOn).toBe('2026-11-05');
+    expect(foreignCurrency(read(receipt))).toBe('AED');
+  });
+
+  it('doesn’t add VAT that the prices already include', () => {
+    const bill = parseBill(read('Coffee AED 10.00\nCake AED 11.00\nTotal AED 21.00\nVAT 5% 1.00'));
+    expect(bill.lines.map((l) => l.amountPaise)).toEqual([1000, 1100]);
+    expect(bill.printedTotalPaise).toBe(2100);
+  });
+
+  it('treats a bill as rupees unless it clearly says otherwise', () => {
+    expect(foreignCurrency(read('Dosa 120.00\nTotal 120.00'))).toBeNull();
+    expect(foreignCurrency(read('Dosa AED 120.00\nTotal 120.00'))).toBeNull();
+    expect(foreignCurrency(read('GSTIN 29ABC\nDosa $120\nTotal $120'))).toBeNull();
+    expect(foreignCurrency(read('Bagel $4.00\nTotal $4.00'))).toBe('USD');
+    expect(items('Bagel $4.00\nTotal $4.00')).toEqual([
+      expect.objectContaining({ name: 'Bagel', amountPaise: 400 }),
+    ]);
   });
 });

@@ -20,6 +20,7 @@ import { EmptyState } from '../../ui/EmptyState.tsx';
 import { Screen } from '../../ui/Screen.tsx';
 import { buttonClass } from '../../ui/button.ts';
 import { PayerDetailsForm } from '../settings/PayerDetailsForm.tsx';
+import { CurrencyNotice } from './CurrencyNotice.tsx';
 import { DeleteBillButton } from './DeleteBillButton.tsx';
 import { buildPayCards, type PayCard } from './payCards.ts';
 import { canShareImages, qrImage } from './qrImage.ts';
@@ -89,6 +90,8 @@ function Results({ loaded }: { loaded: LoadedBill }) {
           <span className="money font-semibold text-label">{formatInr(totalPaise)}</span>
         </span>
       </p>
+
+      <CurrencyNotice photoId={loaded.bill.photoId} />
 
       {owing.length > 0 && (
         <p
