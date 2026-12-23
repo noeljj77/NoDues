@@ -13,6 +13,8 @@ _Last updated: 23 December 2026_
 | 7. Accounts and sync        | Done, switched off (the app is local-only)   |
 | 8. Showcase                 | Next                                         |
 
+The app is live at <https://no-dues-two.vercel.app>. Every push to `main` updates it.
+
 ## Backup file
 
 - **Settings → Back up and restore** saves bills, friends, payment details and photos as one .zip, and adds the missing bills from one. The Bills tab links to it on a new phone.
@@ -202,7 +204,6 @@ Acceptance:
 ## Known issues
 
 - `npm audit` reports moderate advisories in `minimatch`, a build-time dependency of `workbox-build`. Nothing from it ships to the phone. The suggested fix downgrades vite-plugin-pwa, so it is left until upstream updates.
-- Repo description and topics are not set yet (the GitHub CLI isn't installed on the development machine).
 
 ## Needs a real phone
 
@@ -227,4 +228,4 @@ Not needed for the local-only app. Sync stays hidden until these are done. DEPLO
 
 ## Next: Phase 8
 
-Showcase: README with real screenshots, a demo GIF, a "how the split maths works" section, a v1.0 release, and deployment on Vercel.
+Showcase: README with real screenshots, a demo GIF, a "how the split maths works" section, and a v1.0 release.

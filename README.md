@@ -4,6 +4,8 @@ Snap a restaurant bill, tap who had what, and send everyone an exact UPI request
 
 No dues left hanging.
 
+**Use it: [no-dues-two.vercel.app](https://no-dues-two.vercel.app)**. On an iPhone, open it in Safari and choose Share → Add to Home Screen.
+
 > **Status:** scanning, splitting, UPI pay cards, history and backup all work, entirely on the phone. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## Why

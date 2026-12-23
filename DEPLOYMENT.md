@@ -1,6 +1,8 @@
 # Deployment
 
-NoDues is a static site: `npm run build` writes everything to `dist/`. It is hosted on Vercel from the GitHub repository.
+NoDues is a static site: `npm run build` writes everything to `dist/`. It is hosted on Vercel from the GitHub repository, at <https://no-dues-two.vercel.app>.
+
+Bills are stored on the phone per web address, so moving to a new address means backing up on the old one and restoring on the new one.
 
 ## Vercel
 
