@@ -43,7 +43,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 function fileName(date: Date): string {
   const day = [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-');
-  return `NoDues backup ${day}.zip`;
+  return `NoDues-backup-${day}.zip`;
 }
 
 /** Everything on this phone in one .zip: bills, friends, payment details and photos. */

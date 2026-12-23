@@ -21,7 +21,7 @@ test('a backup file brings bills back on a new iPhone', async ({ page, browser }
   const downloading = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save backup file' }).click();
   const download = await downloading;
-  expect(download.suggestedFilename()).toMatch(/^NoDues backup \d{4}-\d\d-\d\d\.zip$/);
+  expect(download.suggestedFilename()).toMatch(/^NoDues-backup-\d{4}-\d\d-\d\d\.zip$/);
   const file = testInfo.outputPath('backup.zip');
   await download.saveAs(file);
   await expect(page.getByText('Backup made.')).toBeVisible();
