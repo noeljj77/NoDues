@@ -111,7 +111,7 @@ function Results({ loaded }: { loaded: LoadedBill }) {
 
       <CurrencyNotice photoId={loaded.bill.photoId} />
 
-      {owing.length > 0 && (
+      {(owing.length > 0 || settled) && (
         <p
           role="status"
           className={`mb-4 rounded-card px-4 py-3 text-subhead ${
@@ -120,8 +120,10 @@ function Results({ loaded }: { loaded: LoadedBill }) {
         >
           {settled ? (
             <>
-              <span className="font-semibold">Everyone has paid you back.</span> This bill is in
-              History.
+              <span className="font-semibold">
+                {owing.length > 0 ? 'Everyone has paid you back.' : 'Nobody owes you anything.'}
+              </span>{' '}
+              This bill is in History.
             </>
           ) : (
             <>

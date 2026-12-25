@@ -4,7 +4,7 @@ import { ArrowRight, Check, SlidersHorizontal, Users } from 'lucide-react';
 import { db } from '../../db/index.ts';
 import {
   adjustShares,
-  setBillStatus,
+  finishDraft,
   restoreLineAssignments,
   setLineAssignees,
   toggleAssignees,
@@ -81,7 +81,7 @@ function Assign({ loaded }: { loaded: LoadedBill }) {
       });
       return;
     }
-    if (loaded.bill.status === 'draft') await setBillStatus(db, billId, 'sent');
+    await finishDraft(db, billId);
     await navigate(`/bills/${billId}`);
   }
 

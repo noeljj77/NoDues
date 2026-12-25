@@ -239,7 +239,7 @@ function sharesOwed(loaded: LoadedBill): Map<Id, Paise> | null {
 
 /**
  * Sets whether a bill is settled from what's on it: settled when everyone with something to pay
- * has paid all of it. Drafts are left alone.
+ * has paid all of it, or nobody has anything to pay. Drafts are left alone.
  */
 export async function refreshStatus(db: NoDuesDB, billId: Id): Promise<BillStatus | undefined> {
   const loaded = await loadBill(db, billId);
@@ -247,12 +247,23 @@ export async function refreshStatus(db: NoDuesDB, billId: Id): Promise<BillStatu
   const { bill, people } = loaded;
   if (bill.status === 'draft') return bill.status;
   const shares = sharesOwed(loaded);
-  const owing = people.filter((p) => p.id !== bill.payerPersonId && (shares?.get(p.id) ?? 0) > 0);
   const settled =
-    owing.length > 0 && owing.every((p) => stillOwes(shares?.get(p.id) ?? 0, p) === 0);
+    shares !== null &&
+    loaded.lines.length > 0 &&
+    people.every((p) => p.id === bill.payerPersonId || stillOwes(shares.get(p.id) ?? 0, p) === 0);
   const status: BillStatus = settled ? 'settled' : 'sent';
   if (status !== bill.status) await db.bills.update(billId, { status });
   return status;
+}
+
+/**
+ * Settles shared bills with nothing left to pay. Bills where nobody owed anything used to wait
+ * forever, so this moves any still waiting to History. Called from the Bills tab.
+ */
+export async function settleFinishedBills(db: NoDuesDB): Promise<void> {
+  for (const id of await db.bills.where('status').equals('sent').primaryKeys()) {
+    await db.transaction('rw', [...editTables(db), db.settings], () => refreshStatus(db, id));
+  }
 }
 
 /** Marks a bill as changed. A change can leave someone owing again, or no one. */
@@ -508,6 +519,15 @@ export async function setLineAssignees(
     await db.assignments.bulkPut(
       personIds.map((personId) => ({ billId, lineId, personId, shares: 1 })),
     );
+    await touch(db, billId);
+  });
+}
+
+/** Marks a draft as shared, once everything on it has been given to someone. */
+export async function finishDraft(db: NoDuesDB, billId: Id): Promise<void> {
+  await db.transaction('rw', [...editTables(db), db.settings], async () => {
+    if ((await db.bills.get(billId))?.status !== 'draft') return;
+    await db.bills.update(billId, { status: 'sent' });
     await touch(db, billId);
   });
 }

@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Camera, Keyboard, Receipt } from 'lucide-react';
 import { db } from '../../db/index.ts';
-import { listOpenBills, purgeEmptyDrafts } from '../../db/bills.ts';
+import { listOpenBills, purgeEmptyDrafts, settleFinishedBills } from '../../db/bills.ts';
 import { BillRow } from './BillRow.tsx';
 import { BackupReminder } from './BackupReminder.tsx';
 import { DeletedBillToast } from './DeletedBillToast.tsx';
@@ -31,6 +31,7 @@ export function BillsScreen() {
   const isNew = useLiveQuery(async () => (await db.bills.count()) === 0, []);
   useEffect(() => {
     void purgeEmptyDrafts(db);
+    void settleFinishedBills(db);
   }, []);
 
   if (bills === undefined || isNew === undefined) return <Screen title="Bills">{null}</Screen>;

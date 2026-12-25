@@ -421,3 +421,21 @@ test('an amount that is cleared or mistyped never leaves the old one on the QR c
   await expect(page.getByRole('link', { name: /Udupi/ })).toContainText('Not finished');
   await expect(page.getByRole('link', { name: /Udupi/ })).toContainText('₹500.00');
 });
+
+test('a bill where nobody owes anything goes to History', async ({ page }) => {
+  await page.goto('/new/manual');
+  await page.getByLabel('Restaurant').fill('Udupi');
+  await addItem(page, 1, 'Tea', '150');
+  await page.getByRole('button', { name: 'Add people' }).click();
+  await page.getByLabel('Friend’s name').fill('Asha');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('list', { name: 'People on this bill' })).toContainText('Asha');
+  await page.getByRole('button', { name: 'Assign items' }).click();
+  await give(page, 'You', ['Tea']);
+  await page.getByRole('button', { name: 'See amounts' }).click();
+  await expect(page.getByText('Nobody owes you anything.')).toBeVisible();
+  await page.getByRole('link', { name: 'History' }).click();
+  await expect(page.getByRole('link', { name: /Udupi/ })).toBeVisible();
+  await page.getByRole('link', { name: 'Bills' }).click();
+  await expect(page.getByRole('heading', { name: 'No bills yet' })).toBeVisible();
+});

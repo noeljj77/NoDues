@@ -10,6 +10,7 @@ import {
   billTitle,
   createDraftBill,
   deleteBill,
+  finishDraft,
   getSelf,
   listOpenBills,
   loadBill,
@@ -28,6 +29,7 @@ import {
   setBillStatus,
   setLineAssignees,
   setShares,
+  settleFinishedBills,
   toggleAssignees,
   toSplitInput,
   updateSelf,
@@ -336,6 +338,42 @@ describe('paying back', () => {
     expect(await setPersonPaid(db, billId, ravi, false)).toBe('sent');
     expect((await load(billId)).people.find((p) => p.id === ravi)?.paidAt).toBeNull();
     expect(await listSettledBills(db)).toEqual([]);
+  });
+
+  it('settles a bill where nobody owes anything, and reopens it when someone does', async () => {
+    const billId = await createDraftBill(db);
+    const tea = item('Tea', 1, 15000);
+    await saveLines(db, billId, [tea]);
+    const asha = await addPersonToBill(db, billId, 'Asha');
+    const self = (await getSelf(db)).id;
+    await setLineAssignees(db, billId, tea.id, [self]);
+    expect(await status(billId)).toBe('draft');
+    await finishDraft(db, billId);
+    expect(await status(billId)).toBe('settled');
+
+    await setLineAssignees(db, billId, tea.id, [self, asha]);
+    expect(await status(billId)).toBe('sent');
+    // Nobody can be said to owe nothing while an item has no one, or there are no items.
+    await setLineAssignees(db, billId, tea.id, []);
+    expect(await status(billId)).toBe('sent');
+    await saveLines(db, billId, []);
+    expect(await status(billId)).toBe('sent');
+  });
+
+  it('settles bills left waiting with nothing to pay, and no others', async () => {
+    const { billId: owed } = await billForFour();
+    const stuck = await createDraftBill(db);
+    const tea = item('Tea', 1, 15000);
+    await saveLines(db, stuck, [tea]);
+    await setLineAssignees(db, stuck, tea.id, [(await getSelf(db)).id]);
+    const draft = await createDraftBill(db);
+    await setBillStatus(db, stuck, 'sent');
+    await settleFinishedBills(db);
+    expect([await status(stuck), await status(owed), await status(draft)]).toEqual([
+      'settled',
+      'sent',
+      'draft',
+    ]);
   });
 
   it('reopens a settled bill when someone new owes, and settles it when they no longer do', async () => {
