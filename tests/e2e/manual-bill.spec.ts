@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import jsQR from 'jsqr';
 
 /** Draws a QR SVG's path into pixels and decodes it, as a phone camera would. */
@@ -488,4 +488,60 @@ test('joining with a price that can’t be read keeps it to be fixed', async ({ 
   await expect(price).toHaveAttribute('aria-invalid', 'true');
   await page.getByRole('button', { name: 'Add people' }).click();
   await expect(page.getByRole('alert')).toHaveText('Check the prices marked in red.');
+});
+
+/** The middle of a control, to tap the same spot again after the screen has changed. */
+async function middleOf(control: Locator): Promise<[number, number]> {
+  const box = await control.boundingBox();
+  if (!box) throw new Error('not laid out');
+  return [box.x + box.width / 2, box.y + box.height / 2];
+}
+
+test('double-tapping Remove takes off one person', async ({ page }) => {
+  const bill = await billForTwo(page);
+  await page.goto(`${bill}/people`);
+  const removeArjun = page.getByRole('button', { name: 'Remove Arjun' });
+  const spot = await middleOf(removeArjun);
+  // Tap again as soon as Bea's row has moved up under the finger.
+  await page.evaluate(() => {
+    const row = document.querySelector('[aria-label="Remove Arjun"]');
+    const list = row?.closest('ul');
+    if (!list) throw new Error('no list');
+    new MutationObserver(() => {
+      if (!row?.isConnected) document.title = 'moved';
+    }).observe(list, { childList: true });
+    document.addEventListener('click', (e) => (window.name += `${String(e.timeStamp)} `), true);
+  });
+  await page.mouse.click(...spot);
+  await page.waitForFunction(() => document.title === 'moved', undefined, { polling: 5 });
+  await page.mouse.click(...spot);
+  const [first = 0, second = 0] = (await page.evaluate(() => window.name)).split(' ').map(Number);
+  test.skip(second - first >= 500, 'too slow here to count as a double tap');
+
+  const people = page.getByRole('list', { name: 'People on this bill' });
+  await expect(people).not.toContainText('Arjun');
+  await page.waitForTimeout(500);
+  await expect(people).toContainText('Bea');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(people).toContainText('Arjun');
+  await page.goto(bill);
+  await expect(card(page, 'Arjun')).toContainText('₹330.00');
+  await expect(card(page, 'Bea')).toContainText('₹220.00');
+});
+
+test('double-tapping Delete line stays on the items, with Undo', async ({ page }) => {
+  await page.goto('/new/manual');
+  await addItem(page, 1, 'Dosa', '300');
+  await addItem(page, 2, 'Coffee', '200');
+  await page.getByRole('button', { name: 'Options for Coffee' }).click();
+  // Once the sheet has finished sliding up.
+  await page.waitForTimeout(600);
+  const spot = await middleOf(page.getByRole('button', { name: 'Delete line' }));
+  await page.mouse.click(...spot);
+  await page.mouse.click(...spot, { delay: 60 });
+  await expect(page.getByText('Deleted “Coffee”')).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/lines$/);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByLabel('Name of item 2')).toHaveValue('Coffee');
 });

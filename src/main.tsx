@@ -5,12 +5,15 @@ import { db, requestPersistentStorage } from './db/index.ts';
 import './styles/index.css';
 import { readSyncConfig } from './sync/config.ts';
 import { startSync } from './sync/controller.ts';
+import { ignoreStrayTaps } from './ui/strayTap.ts';
 
 // Throws on a secret (service-role) key in the environment: the app refuses to start with one.
 readSyncConfig(import.meta.env);
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
+
+ignoreStrayTaps(document);
 
 createRoot(root).render(
   <StrictMode>
