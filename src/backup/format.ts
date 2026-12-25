@@ -5,6 +5,7 @@ import type {
   BillLineRecord,
   BillPersonRecord,
   BillRecord,
+  Payment,
   PersonRecord,
   PhotoRecord,
 } from '../db/schema.ts';
@@ -153,6 +154,19 @@ const readPhoto = (v: Json): BackupPhoto => ({
   file: check(v.file, isText),
 });
 
+const readPayment = (v: Json): Payment => ({
+  paidAt: check(v.paidAt, isDate),
+  paidPaise: check(v.paidPaise ?? null, orNull(isPaise)),
+});
+/** What someone has paid. Backups made before top-ups were kept have no earlier payments. */
+const readPaid = (v: Json) => ({
+  paidAt: check(v.paidAt, orNull(isDate)),
+  paidPaise: check(v.paidPaise ?? null, orNull(isPaise)),
+  ...(v.earlierPayments !== undefined && {
+    earlierPayments: list(v.earlierPayments, readPayment),
+  }),
+});
+
 function readBill(v: Json, everyone: ReadonlySet<string>): BackupBill {
   const b = check(v.bill, isObject);
   const result: BackupBill = {
@@ -184,8 +198,7 @@ function readBill(v: Json, everyone: ReadonlySet<string>): BackupBill {
     people: list(v.people, (p) => ({
       personId: check(p.personId, isId),
       position: check(p.position, isCount),
-      paidAt: check(p.paidAt, orNull(isDate)),
-      paidPaise: check(p.paidPaise ?? null, orNull(isPaise)),
+      ...readPaid(p),
     })),
     assignments: list(v.assignments, (a) => ({
       lineId: check(a.lineId, isId),

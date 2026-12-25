@@ -494,7 +494,8 @@ export async function setBillStatus(db: NoDuesDB, billId: Id, status: BillStatus
 }
 
 /**
- * Marks whether someone has paid their share. Once everyone with something to pay has, the bill
+ * Marks whether someone has paid their share. Paying again after the bill went up adds to what
+ * they paid before, and marking them as not paid takes back only the latest payment. Once everyone with something to pay has, the bill
  * is settled and moves to History, and unticking anyone brings it back. Returns its status.
  */
 export async function setPersonPaid(
@@ -506,10 +507,28 @@ export async function setPersonPaid(
   return db.transaction('rw', [...editTables(db), db.settings], async () => {
     const loaded = await loadBill(db, billId);
     if (!loaded) return undefined;
-    await db.billPeople.update([billId, personId], {
-      paidAt: paid ? nowIso() : null,
-      paidPaise: paid ? (sharesOwed(loaded)?.get(personId) ?? null) : null,
-    });
+    const now = await db.billPeople.get([billId, personId]);
+    if (!now) return loaded.bill.status;
+    const earlier = now.earlierPayments ?? [];
+    if (!paid) {
+      const last = earlier.at(-1);
+      await db.billPeople.update([billId, personId], {
+        paidAt: last?.paidAt ?? null,
+        paidPaise: last?.paidPaise ?? null,
+        earlierPayments: earlier.slice(0, -1),
+      });
+    } else {
+      const share = sharesOwed(loaded)?.get(personId) ?? null;
+      const { paidAt, paidPaise = null } = now;
+      // Someone who has already paid all of it has nothing more to record.
+      if (paidAt === null || (share !== null && stillOwes(share, now) > 0)) {
+        await db.billPeople.update([billId, personId], {
+          paidAt: nowIso(),
+          paidPaise: share,
+          ...(paidAt !== null && { earlierPayments: [...earlier, { paidAt, paidPaise }] }),
+        });
+      }
+    }
     if (loaded.bill.status === 'draft') await db.bills.update(billId, { status: 'sent' });
     await touch(db, billId);
     return (await db.bills.get(billId))?.status;

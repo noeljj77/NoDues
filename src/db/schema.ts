@@ -39,6 +39,12 @@ export interface BillRecord {
 export type BillLineRecord = BillLine;
 export type PersonRecord = Person;
 
+/** One time someone paid, and what their share was then. */
+export interface Payment {
+  paidAt: string;
+  paidPaise: Paise | null;
+}
+
 export interface BillPersonRecord {
   billId: Id;
   personId: Id;
@@ -47,6 +53,11 @@ export interface BillPersonRecord {
   paidAt: string | null;
   /** What their share was when they paid. Missing on bills paid before this was kept. */
   paidPaise?: Paise | null;
+  /**
+   * What `paidAt` and `paidPaise` were before each top-up, oldest first, so a top-up can be
+   * taken back without losing what was paid before it. Kept on this phone and in backups.
+   */
+  earlierPayments?: Payment[];
 }
 
 /** An assignment, with its bill id so a whole bill's assignments load in one query. */

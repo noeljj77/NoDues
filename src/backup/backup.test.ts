@@ -97,6 +97,17 @@ describe('backup and restore', () => {
     expect(await lastBackupAt(other)).not.toBeNull();
   });
 
+  it('keeps what a friend paid before topping up', async () => {
+    const { billId, friendId } = await makeBill(phone);
+    const [line] = (await loadBill(phone, billId))?.lines ?? [];
+    if (!line) throw new Error('no line');
+    await saveLines(phone, billId, [{ ...line, unitPaise: 30000, amountPaise: 30000 }]);
+    await setPersonPaid(phone, billId, friendId, true);
+    await copy(phone, other);
+    await setPersonPaid(other, billId, friendId, false);
+    expect(await other.billPeople.get([billId, friendId])).toMatchObject({ paidPaise: 24550 });
+  });
+
   it('changes nothing when restored where it came from, or twice', async () => {
     const { billId } = await makeBill(phone);
     const { file } = await createBackup(phone);

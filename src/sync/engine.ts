@@ -1,7 +1,7 @@
 import type { IndexableType, Table } from 'dexie';
 import { editTables, nameKey, refreshStatus } from '../db/bills.ts';
 import { chunks } from '../lib/chunks.ts';
-import type { NoDuesDB, PersonRecord, PhotoRecord } from '../db/schema.ts';
+import type { BillPersonRecord, NoDuesDB, PersonRecord, PhotoRecord } from '../db/schema.ts';
 import {
   outboxEntry,
   outboxId,
@@ -276,6 +276,16 @@ async function applyDeletedBills(raw: NoDuesDB, page: RemoteRow[]): Promise<void
   }
 }
 
+/** What this phone keeps about a row and the account doesn't, so fetching the row can't lose it. */
+async function onlyHere(raw: NoDuesDB, table: SyncedTable, key: RowKey, incoming: AnyRow) {
+  if (table !== 'billPeople') return {};
+  const here = await raw.billPeople.get(key as [string, string]);
+  // Earlier payments only belong to the top-up that followed them.
+  const { paidAt } = incoming as unknown as BillPersonRecord;
+  if (!here?.earlierPayments || here.paidAt !== paidAt) return {};
+  return { earlierPayments: here.earlierPayments };
+}
+
 /** Writes rows from the account, except any this phone has changed and not yet sent. */
 async function applyRows(
   raw: NoDuesDB,
@@ -316,7 +326,8 @@ async function applyRows(
         if (fetched) puts.push({ ...photo, bytes: fetched });
         else updated += await raw.photos.update(photo.id, photo);
       } else {
-        puts.push(fromRemote(table, r) as unknown as AnyRow);
+        const row = fromRemote(table, r) as unknown as AnyRow;
+        puts.push({ ...(await onlyHere(raw, table, keys[i] as RowKey, row)), ...row });
       }
     }
     await rows.bulkDelete(deletes);

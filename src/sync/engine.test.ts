@@ -241,6 +241,26 @@ describe('two phones', () => {
     expect((await b.db.people.get(asha))?.forgotten).toBe(true);
   });
 
+  it('keep what a friend paid before topping up on the phone that recorded it', async () => {
+    const a = await phone();
+    const { billId, asha } = await makeBill(a);
+    await signIn(a);
+    await setPersonPaid(a.db, billId, asha, true);
+    const first = (await a.db.billPeople.get([billId, asha]))?.paidPaise ?? 0;
+    const lines = (await loadBill(a.db, billId))?.lines ?? [];
+    await saveLines(
+      a.db,
+      billId,
+      lines.map((l) => ({ ...l, amountPaise: l.amountPaise * 2 })),
+    );
+    await setPersonPaid(a.db, billId, asha, true);
+    // The second sync fetches the rows the first one sent.
+    await sync(a);
+    await sync(a);
+    await setPersonPaid(a.db, billId, asha, false);
+    expect((await a.db.billPeople.get([billId, asha]))?.paidPaise).toBe(first);
+  });
+
   it('share deleted bills, and bills brought back with Undo', async () => {
     const a = await phone();
     const b = await phone();

@@ -296,3 +296,58 @@ test('the QR code can be sent as a picture', async ({ page }) => {
   );
   expect(shared.text).toContain('₹300.00');
 });
+
+/** Dosa ₹300 for Arjun, Coffee ₹200 for Bea, and ₹50 GST: they owe ₹330 and ₹220. */
+async function billForTwo(page: Page): Promise<string> {
+  await page.goto('/settings');
+  await page.getByLabel('Name').fill('Noel');
+  await page.getByLabel('UPI ID').fill('noel@okaxis');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
+  await page.goto('/new/manual');
+  await page.getByLabel('Restaurant').fill('Udupi');
+  await addItem(page, 1, 'Dosa', '300');
+  await addItem(page, 2, 'Coffee', '200');
+  await addCharge(page, 'Tax', 'GST', '50');
+  await page.getByRole('button', { name: 'Add people' }).click();
+  for (const name of ['Arjun', 'Bea']) {
+    await page.getByLabel('Friend’s name').fill(name);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('list', { name: 'People on this bill' })).toContainText(name);
+  }
+  await page.getByRole('button', { name: 'Assign items' }).click();
+  await give(page, 'Arjun', ['Dosa']);
+  await give(page, 'Bea', ['Coffee']);
+  await page.getByRole('button', { name: 'See amounts' }).click();
+  await expect(card(page, 'Arjun')).toContainText('₹330.00');
+  await expect(card(page, 'Bea')).toContainText('₹220.00');
+  return new URL(page.url()).pathname;
+}
+
+const card = (page: Page, name: string) => page.getByRole('article', { name });
+
+/** Leaves the items screen for the pay cards the way the phone's Back does. */
+async function backToCards(page: Page) {
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Udupi' })).toBeVisible();
+}
+
+test('taking back a top-up keeps what was paid before it', async ({ page }) => {
+  await billForTwo(page);
+  await page.getByRole('button', { name: 'Mark Arjun as paid' }).click();
+  await expect(page.getByRole('button', { name: 'Mark Arjun as not paid' })).toBeVisible();
+  await page.getByRole('link', { name: 'Edit' }).click();
+  await page.getByLabel('Price of one Dosa, in rupees').fill('400');
+  await backToCards(page);
+  const arjun = card(page, 'Arjun');
+  await expect(arjun).toContainText('₹103.33 left to pay.');
+
+  await page.getByRole('button', { name: 'Mark Arjun as paid' }).click();
+  await expect(arjun).not.toContainText('left to pay');
+  await page.getByRole('button', { name: 'Mark Arjun as not paid' }).click();
+  await expect(arjun).toContainText('₹103.33 left to pay.');
+  await expect(arjun.getByRole('link', { name: 'Pay with UPI' })).toHaveAttribute(
+    'href',
+    /&am=103\.33&/,
+  );
+});

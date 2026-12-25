@@ -235,31 +235,31 @@ function PersonCard({ card, payerUpiId, payerName, onPaid }: PersonCardProps) {
       {!isPayer && split.totalPaise === 0 && (
         <p className="mt-3 text-subhead text-label-2">Nothing to pay.</p>
       )}
-      {owes &&
-        (paid ? (
-          <button
-            type="button"
-            onClick={() => {
-              onPaid(false);
-            }}
-            aria-label={`Mark ${name} as not paid`}
-            className="mt-2 -mb-2 flex min-h-11 items-center text-subhead text-accent active:opacity-60"
-          >
-            Mark as not paid
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              onPaid(true);
-            }}
-            aria-label={`Mark ${name} as paid`}
-            className={buttonClass('secondary', 'mt-2 w-full')}
-          >
-            <Check aria-hidden size={20} />
-            Mark as paid
-          </button>
-        ))}
+      {owes && !paid && (
+        <button
+          type="button"
+          onClick={() => {
+            onPaid(true);
+          }}
+          aria-label={`Mark ${name} as paid`}
+          className={buttonClass('secondary', 'mt-2 w-full')}
+        >
+          <Check aria-hidden size={20} />
+          Mark as paid
+        </button>
+      )}
+      {(paid || changed) && (
+        <button
+          type="button"
+          onClick={() => {
+            onPaid(false);
+          }}
+          aria-label={`Mark ${name} as not paid`}
+          className="mt-2 -mb-2 flex min-h-11 items-center text-subhead text-accent active:opacity-60"
+        >
+          Mark as not paid
+        </button>
+      )}
     </article>
   );
 }

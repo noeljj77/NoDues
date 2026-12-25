@@ -350,6 +350,35 @@ describe('paying back', () => {
     expect(await status(billId)).toBe('settled');
   });
 
+  it('takes back only the top-up when someone who paid twice is marked as not paid', async () => {
+    const { billId, pizza, asha } = await billForFour();
+    const owed = async () => {
+      const loaded = await load(billId);
+      const person = loaded.people.find((p) => p.id === asha);
+      const share = splitBill(toSplitInput(loaded)).people.find((p) => p.personId === asha);
+      if (!person || !share) throw new Error('Asha is missing');
+      return stillOwes(share.totalPaise, person);
+    };
+    const price = (amountPaise: number) =>
+      saveLines(db, billId, [{ ...pizza, unitPaise: amountPaise, amountPaise }]);
+
+    await setPersonPaid(db, billId, asha, true);
+    await price(12000);
+    await setPersonPaid(db, billId, asha, true);
+    // A second tap on the button records nothing more.
+    await setPersonPaid(db, billId, asha, true);
+    await price(15000);
+    await setPersonPaid(db, billId, asha, true);
+    expect(await owed()).toBe(0);
+
+    await setPersonPaid(db, billId, asha, false);
+    expect(await owed()).toBe(1000);
+    await setPersonPaid(db, billId, asha, false);
+    expect(await owed()).toBe(2000);
+    await setPersonPaid(db, billId, asha, false);
+    expect(await owed()).toBe(5000);
+  });
+
   it('lists settled bills newest meal first, with the friends on each', async () => {
     const paidBill = async (billedAt: string, friend: string) => {
       const billId = await createDraftBill(db, new Date(billedAt));
