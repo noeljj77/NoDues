@@ -49,6 +49,7 @@ import {
   MAX_QTY,
   needsCheck,
   nextInGroup,
+  sameEaters,
   scanNote,
   splitLine,
   withUnfinished,
@@ -206,6 +207,23 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
       assignments: loaded.assignments.filter((a) => a.lineId === id),
     });
     if (selected === id) setSelected(null);
+  };
+  const joinLine = (line: EditorLine) => {
+    const following = nextInGroup(state.lines, line.id);
+    const at = state.lines.findIndex((l) => l.id === line.id);
+    if (!following) return;
+    // One friend's dish must not quietly become another's.
+    const same = sameEaters(loaded.assignments, line.id, following.id);
+    const joined = joinWithNext(state.lines, line.id, same);
+    const joinedId = joined[at]?.id;
+    changeLines(() => joined);
+    setUndo({
+      message: same ? 'Joined the two lines' : 'Joined. Now choose who had it',
+      putBack: (lines) => lines.flatMap((l) => (l.id === joinedId ? [line, following] : [l])),
+      assignments: loaded.assignments.filter(
+        (a) => a.lineId === line.id || a.lineId === following.id,
+      ),
+    });
   };
   async function undoLast() {
     if (!undo) return;
@@ -492,7 +510,7 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
           setFocusId(split.newId);
         }}
         onJoin={() => {
-          if (optionsLine) changeLines((lines) => joinWithNext(lines, optionsLine.id));
+          if (optionsLine) joinLine(optionsLine);
         }}
         onDelete={() => {
           if (optionsLine) deleteLine(optionsLine.id);

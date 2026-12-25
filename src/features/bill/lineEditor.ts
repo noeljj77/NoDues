@@ -1,4 +1,4 @@
-import type { BillLine, EditorLine, LineKind, Paise } from '../../domain/types.ts';
+import type { Assignment, BillLine, EditorLine, LineKind, Paise } from '../../domain/types.ts';
 import type { DraftLine, UnfinishedLine } from '../../db/bills.ts';
 import { unionBoxes } from '../../lib/bbox.ts';
 import { newId } from '../../lib/ids.ts';
@@ -188,12 +188,34 @@ export function nextInGroup(lines: readonly EditorLine[], id: string): EditorLin
   return line ? lines.slice(at + 1).find((l) => sameGroup(l, line)) : undefined;
 }
 
+/** Whether the same people had both lines, in the same shares. */
+export function sameEaters(
+  assignments: readonly Assignment[],
+  lineId: string,
+  otherId: string,
+): boolean {
+  const eaters = (id: string) =>
+    assignments
+      .filter((a) => a.lineId === id && a.shares > 0)
+      .map((a) => `${a.personId} ${String(a.shares)}`)
+      .sort()
+      .join();
+  return eaters(lineId) === eaters(otherId);
+}
+
 /**
  * Joins a line with the next one in its list, for one dish the reader saw as two lines.
  * Names run together and amounts add up; an item becomes one of the combined price.
  * Returns the lines unchanged if there is nothing to join.
+ *
+ * Whoever had the first line still has the joined one, which is only right if the same people
+ * had both. With `keepPeople` false the joined line is a new one that nobody has yet.
  */
-export function joinWithNext(lines: readonly EditorLine[], id: string): EditorLine[] {
+export function joinWithNext(
+  lines: readonly EditorLine[],
+  id: string,
+  keepPeople = true,
+): EditorLine[] {
   const line = lines.find((l) => l.id === id);
   const next = nextInGroup(lines, id);
   if (!line || !next) return [...lines];
@@ -202,6 +224,7 @@ export function joinWithNext(lines: readonly EditorLine[], id: string): EditorLi
   const total = a + b;
   const joined: EditorLine = markChecked({
     ...line,
+    id: keepPeople ? line.id : newId(),
     name: `${line.name.trim()} ${next.name.trim()}`.trim(),
     qty: 1,
     price: paiseToDecimal(line.kind === 'item' ? total : Math.abs(total)),

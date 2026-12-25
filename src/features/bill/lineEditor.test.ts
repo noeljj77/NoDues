@@ -11,6 +11,7 @@ import {
   markChecked,
   needsCheck,
   nextInGroup,
+  sameEaters,
   scanNote,
   splitLine,
   toDraftLines,
@@ -165,6 +166,22 @@ describe('joining and splitting lines', () => {
     expect(joined[0]?.origin?.bbox).toMatchObject({ x: 0.1, y: 0.4, w: 0.8 });
     expect(joined[0]?.origin?.bbox?.h).toBeCloseTo(0.02);
     expect(needsCheck(joined[0] as EditorLine)).toBe(false);
+  });
+
+  it('makes a new line nobody has when different people had the two', () => {
+    const [a, b] = [item('Dosa', 1, '300'), item('Coffee', 1, '200')];
+    const had = (lineId: string, personId: string, shares = 1) => ({ lineId, personId, shares });
+    expect(sameEaters([had(a.id, 'arjun'), had(b.id, 'bea')], a.id, b.id)).toBe(false);
+    expect(sameEaters([had(a.id, 'bea'), had(b.id, 'bea', 2)], a.id, b.id)).toBe(false);
+    expect(sameEaters([had(a.id, 'bea')], a.id, b.id)).toBe(false);
+    const both = [had(a.id, 'bea'), had(a.id, 'arjun'), had(b.id, 'arjun'), had(b.id, 'bea')];
+    expect(sameEaters(both, a.id, b.id)).toBe(true);
+    expect(sameEaters([], a.id, b.id)).toBe(true);
+
+    expect(joinWithNext([a, b], a.id)[0]?.id).toBe(a.id);
+    const [joined] = joinWithNext([a, b], a.id, false);
+    expect(joined).toMatchObject({ name: 'Dosa Coffee', price: '500.00' });
+    expect([a.id, b.id]).not.toContain(joined?.id);
   });
 
   it('leaves the last line of a list alone', () => {

@@ -453,3 +453,26 @@ test('undoing a deleted item brings back who had it', async ({ page }) => {
   await expect(card(page, 'Arjun')).toContainText('₹330.00');
   await expect(card(page, 'Bea')).toContainText('₹220.00');
 });
+
+test('joining two friends’ dishes asks who had it, and can be undone', async ({ page }) => {
+  await billForTwo(page);
+  const join = async () => {
+    await page.getByRole('link', { name: 'Edit' }).click();
+    await page.getByRole('button', { name: 'Options for Dosa' }).click();
+    await page.getByRole('button', { name: /^Join with the next/ }).click();
+    await expect(page.getByLabel('Name of item 1')).toHaveValue('Dosa Coffee');
+    await expect(page.getByText('Joined. Now choose who had it')).toBeVisible();
+    await page.waitForTimeout(1000);
+  };
+  await join();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByLabel('Name of item 2')).toHaveValue('Coffee');
+  await backToCards(page);
+  await expect(card(page, 'Arjun')).toContainText('₹330.00');
+  await expect(card(page, 'Bea')).toContainText('₹220.00');
+
+  await join();
+  await backToCards(page);
+  await expect(page.getByRole('heading', { name: /aren’t assigned yet/ })).toBeVisible();
+  await expect(page.getByRole('img', { name: /UPI QR code/ })).toHaveCount(0);
+});
