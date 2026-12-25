@@ -164,7 +164,7 @@ function PersonCard({ card, payerUpiId, payerName, onPaid }: PersonCardProps) {
   const paid = owes && duePaise === 0;
   // The bill changed after they paid, so what they paid isn't their share any more.
   const paidPaise = person.paidAt === null ? null : (person.paidPaise ?? null);
-  const changed = owes && paidPaise !== null && paidPaise !== split.totalPaise;
+  const changed = !isPayer && paidPaise !== null && paidPaise !== split.totalPaise;
 
   return (
     <article aria-labelledby={headingId} className="rounded-card bg-surface p-4">
@@ -232,7 +232,7 @@ function PersonCard({ card, payerUpiId, payerName, onPaid }: PersonCardProps) {
           payerName={payerName}
         />
       )}
-      {!isPayer && split.totalPaise === 0 && (
+      {!isPayer && split.totalPaise === 0 && !changed && (
         <p className="mt-3 text-subhead text-label-2">Nothing to pay.</p>
       )}
       {owes && !paid && (

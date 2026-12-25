@@ -351,3 +351,23 @@ test('taking back a top-up keeps what was paid before it', async ({ page }) => {
     /&am=103\.33&/,
   );
 });
+
+test('a friend who paid and then had nothing is shown as owed their money back', async ({
+  page,
+}) => {
+  await billForTwo(page);
+  await page.getByRole('button', { name: 'Mark Bea as paid' }).click();
+  await expect(page.getByRole('button', { name: 'Mark Bea as not paid' })).toBeVisible();
+  await page.getByRole('link', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Options for Coffee' }).click();
+  await page.getByRole('button', { name: 'Delete line' }).click();
+  await backToCards(page);
+  const bea = card(page, 'Bea');
+  await expect(bea).toContainText('Paid ₹220.00 before the bill changed.');
+  await expect(bea).toContainText('₹220.00 more than their share.');
+  await expect(bea).not.toContainText('Nothing to pay');
+
+  // Once the money is given back, there is nothing left to show.
+  await page.getByRole('button', { name: 'Mark Bea as not paid' }).click();
+  await expect(bea).toContainText('Nothing to pay.');
+});
