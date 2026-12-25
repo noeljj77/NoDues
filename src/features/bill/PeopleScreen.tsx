@@ -14,6 +14,7 @@ import { formatInr } from '../../lib/money.ts';
 import { displayName } from '../../lib/names.ts';
 import { Avatar } from '../../ui/Avatar.tsx';
 import { Screen } from '../../ui/Screen.tsx';
+import { ignoreDoubleTap } from '../../ui/strayTap.ts';
 import { useUndo } from '../../ui/useUndo.tsx';
 import { buttonClass } from '../../ui/button.ts';
 import { WithBill } from './useBill.tsx';
@@ -33,6 +34,7 @@ function People({ loaded }: { loaded: LoadedBill }) {
   const { offerUndo, toast } = useUndo();
 
   async function remove(personId: string, personName: string) {
+    ignoreDoubleTap();
     const removed = await removePersonFromBill(db, billId, personId);
     if (!removed) return;
     const { paidAt, paidPaise } = removed.billPerson;

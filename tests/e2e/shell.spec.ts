@@ -78,8 +78,6 @@ test.describe('when a screen fails to load', () => {
     await page.getByRole('link', { name: 'Scan a bill' }).click();
     await expect(page.getByRole('heading', { name: 'This screen didn’t open' })).toBeVisible();
     await page.unroute(/ScanScreen-.*\.js/);
-    // Any sooner, in the same spot, it counts as a double tap on the link and is ignored.
-    await page.waitForTimeout(600);
     await page.getByRole('button', { name: 'Reload NoDues' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Scan a bill' })).toBeVisible();
   });

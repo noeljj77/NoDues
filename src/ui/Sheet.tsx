@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { ignoreDoubleTap } from './strayTap.ts';
 
 interface SheetProps {
   open: boolean;
@@ -26,7 +27,10 @@ export function Sheet({ open, onClose, onDone = onClose, title, subtitle, childr
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
+    if (!open && dialog.open) {
+      ignoreDoubleTap();
+      dialog.close();
+    }
   }, [open]);
 
   return (

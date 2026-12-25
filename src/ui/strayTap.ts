@@ -22,12 +22,21 @@ export function isStrayTap(last: Tap | null, tap: Tap): boolean {
   );
 }
 
+let last: Tap | null = null;
+let shifted = false;
+
 /**
- * Ignores the second half of a double tap when it would press a different control: the next
- * person's Remove button sliding into place, or a button under a sheet that has just closed.
+ * Call when the control just tapped goes away and something else takes its place, such as the
+ * next person's Remove button or whatever is under a closing sheet. The second half of a double
+ * tap is then ignored. Everywhere else quick taps count, so moving on fast through the screens
+ * still works.
  */
-export function ignoreStrayTaps(root: Document): void {
-  let last: Tap | null = null;
+export function ignoreDoubleTap(): void {
+  shifted = true;
+}
+
+/** Starts watching taps, for `ignoreDoubleTap`. */
+export function watchTaps(root: Document): void {
   // Only a finger or mouse makes a tap. Clicks from the keyboard, a label or a script don't.
   let pressed = false;
   root.addEventListener(
@@ -47,12 +56,13 @@ export function ignoreStrayTaps(root: Document): void {
           ? event.target.closest('button, a, input, select, textarea, label')
           : null;
       const tap: Tap = { at: event.timeStamp, x: event.clientX, y: event.clientY, control };
-      if (isStrayTap(last, tap)) {
+      if (shifted && isStrayTap(last, tap)) {
         event.preventDefault();
         event.stopPropagation();
         return;
       }
       last = tap;
+      shifted = false;
     },
     true,
   );

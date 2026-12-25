@@ -595,3 +595,18 @@ test('two tabs on one bill keep each other’s changes', async ({ page, context 
   await expect(page.getByText('Shares add up to')).toContainText('₹630.00');
   await expect(page.getByRole('heading', { level: 1, name: 'Udupi Cafe' })).toBeVisible();
 });
+
+test('moving on quickly through the screens works', async ({ page }) => {
+  await page.goto('/new/manual');
+  await addItem(page, 1, 'Dosa', '300');
+  const spot = await middleOf(page.getByRole('button', { name: 'Add people' }));
+  await page.mouse.click(...spot);
+  // The next screen's main button is in the same place.
+  await page.waitForFunction(
+    () => document.querySelector('footer')?.textContent.includes('Assign items'),
+    undefined,
+    { polling: 5 },
+  );
+  await page.mouse.click(...spot);
+  await expect(page.getByRole('alert')).toHaveText('Add at least one friend to split with.');
+});
