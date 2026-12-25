@@ -538,8 +538,9 @@ export async function setBillStatus(db: NoDuesDB, billId: Id, status: BillStatus
 
 /**
  * Marks whether someone has paid their share. Paying again after the bill went up adds to what
- * they paid before, and marking them as not paid takes back only the latest payment. Once everyone with something to pay has, the bill
- * is settled and moves to History, and unticking anyone brings it back. Returns its status.
+ * they paid before, and marking them as not paid takes back only the latest payment. Once
+ * everyone with something to pay has, the bill is settled and moves to History, and unticking
+ * anyone brings it back. Returns its status.
  */
 export async function setPersonPaid(
   db: NoDuesDB,

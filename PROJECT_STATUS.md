@@ -1,6 +1,6 @@
 # Project status
 
-_Last updated: 23 December 2026_
+_Last updated: 25 December 2026_
 
 | Phase                       | Status                                       |
 | --------------------------- | -------------------------------------------- |
@@ -23,6 +23,18 @@ The app is live at <https://no-dues-two.vercel.app>. Every push to `main` update
 Acceptance:
 
 - [ ] Someone new can install and use it from the README alone. Needs a try by someone who hasn't seen it.
+
+## Payment and editing fixes
+
+Found by testing the app as an impatient user, with odd amounts, and on a narrow phone. Each has a test:
+
+- **Payments**: Mark as not paid takes back only the latest payment. A friend who paid and then had nothing is shown as owed their money back. A friend who paid keeps that payment if they are taken off the bill and added again. Bills where nobody owes anything go to History, including ones already waiting.
+- **Amounts**: while a price is missing or can't be read, the pay cards hide the QR codes, and the Bills tab shows the total as typed.
+- **Items**: joining two items that different friends had asks who had it, and can be undone. A price that can't be read stays in red when its line is joined. Undo after deleting an item brings back who had it.
+
+Checks: typecheck, lint and formatting clean; 364 unit tests and 34 iPhone WebKit tests pass.
+
+Found but not fixed yet: double-tapping Remove or Delete line can hit what's underneath, two open tabs can overwrite each other's prices, Done on a friend's details doesn't save, and typing a date on a computer keyboard can save the wrong one.
 
 ## First real receipt
 

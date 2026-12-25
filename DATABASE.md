@@ -21,6 +21,7 @@ Notes:
 
 - Every owned row carries `ownerId`: the constant `local` with no account, the user id once signed in. Signing in adopts `local` rows into the account.
 - `billPeople.position` records the order people were added to a bill; the split engine uses it to break ties.
+- `billPeople.paidPaise` is what someone's share was when they paid. If the bill then goes up and they pay again, `earlierPayments` keeps what was there before, so taking back the top-up doesn't lose it. `bills.removedPayments` keeps what someone had paid when they were taken off the bill, in case they are added again. Both are saved in backups but not sent to an account.
 - `assignments` also stores `billId`, so a whole bill's assignments load with one query.
 - Discount lines are negative. A round-off line can be either sign.
 - Photos are kept in their own table (instead of a `photo_path`) so bill lists load without reading blobs.
