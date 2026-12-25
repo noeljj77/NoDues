@@ -577,3 +577,21 @@ test('Done saves a friend’s details, or says what to fix', async ({ page }) =>
   await expect(sheet).toBeHidden();
   await expect(page.getByRole('button', { name: 'Edit Bea Paul' })).toBeVisible();
 });
+
+test('two tabs on one bill keep each other’s changes', async ({ page, context }) => {
+  await billForTwo(page);
+  await page.getByRole('link', { name: 'Edit' }).click();
+  await expect(page.getByLabel('Price of one Coffee, in rupees')).toHaveValue('200.00');
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await other.getByLabel('Price of one Coffee, in rupees').fill('280');
+  await other.waitForTimeout(1000);
+
+  await page.bringToFront();
+  await page.getByLabel('Restaurant').fill('Udupi Cafe');
+  await expect(page.getByLabel('Price of one Coffee, in rupees')).toHaveValue('280.00');
+  await expect(page.getByLabel('Bill total')).toHaveText('₹630.00');
+  await page.goBack();
+  await expect(page.getByText('Shares add up to')).toContainText('₹630.00');
+  await expect(page.getByRole('heading', { level: 1, name: 'Udupi Cafe' })).toBeVisible();
+});

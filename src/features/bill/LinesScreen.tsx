@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { useNavigate } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
@@ -12,16 +19,9 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { db } from '../../db/index.ts';
-import {
-  editTables,
-  restoreLineAssignments,
-  saveBillDetails,
-  saveLines,
-  saveUnfinished,
-  type LoadedBill,
-} from '../../db/bills.ts';
+import { restoreLineAssignments, type LoadedBill } from '../../db/bills.ts';
 import type { AssignmentRecord } from '../../db/schema.ts';
-import { formatInr, paiseToDecimal, parseRupees } from '../../lib/money.ts';
+import { formatInr } from '../../lib/money.ts';
 import { usePhotoUrl } from '../../lib/usePhotoUrl.ts';
 import { checkTotal } from '../../parser/total.ts';
 import { Screen } from '../../ui/Screen.tsx';
@@ -35,14 +35,13 @@ import { CurrencyNotice } from './CurrencyNotice.tsx';
 import { PhotoStrip } from './PhotoStrip.tsx';
 import { PhotoViewer } from './PhotoViewer.tsx';
 import { WithBill } from './useBill.tsx';
+import { BillEditor, printedTotalOf, type BillEdits, type BillFields } from './billEdits.ts';
 import {
   blankCharge,
   blankItem,
   chargeLabels,
   checkLines,
-  fromBillLines,
   joinWithNext,
-  linesToSave,
   lineAmount,
   lineProblems,
   markChecked,
@@ -52,58 +51,11 @@ import {
   sameEaters,
   scanNote,
   splitLine,
-  withUnfinished,
   type ChargeKind,
   type EditorLine,
 } from './lineEditor.ts';
 
 const chargeKinds: readonly ChargeKind[] = ['tax', 'service', 'discount', 'roundoff', 'other'];
-
-/** yyyy-mm-dd in the phone's time zone, for a date input. */
-function toDateInput(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${String(d.getFullYear())}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-/** The picked day, keeping the original time of day. */
-function fromDateInput(value: string, originalIso: string): string {
-  const [y, m, d] = value.split('-').map(Number);
-  const original = new Date(originalIso);
-  if (!y || !m || !d) return originalIso;
-  return new Date(y, m - 1, d, original.getHours(), original.getMinutes()).toISOString();
-}
-
-interface EditorState {
-  lines: EditorLine[];
-  restaurant: string;
-  date: string;
-  /** The grand total printed on the bill, as typed, in rupees. Empty if not known. */
-  printedTotal: string;
-}
-
-/** The printed total as paise: null when left empty, undefined while what's typed isn't valid. */
-function printedTotalOf(state: EditorState): number | null | undefined {
-  if (state.printedTotal.trim() === '') return null;
-  return parseRupees(state.printedTotal) ?? undefined;
-}
-
-async function persist(billId: string, billedAt: string, state: EditorState): Promise<void> {
-  // One transaction, so the screen's live query wakes once per save.
-  await db.transaction('rw', [...editTables(db), db.settings], async () => {
-    // Deleted while this was waiting to save, here or on another phone.
-    if (!(await db.bills.get(billId))) return;
-    await saveBillDetails(db, billId, {
-      restaurant: state.restaurant,
-      billedAt: fromDateInput(state.date, billedAt),
-      printedTotalPaise: printedTotalOf(state),
-    });
-    const stored = await db.billLines.where('billId').equals(billId).toArray();
-    const { lines, unfinished } = linesToSave(state.lines, stored);
-    await saveLines(db, billId, lines);
-    await saveUnfinished(db, billId, unfinished);
-  });
-}
 
 export function LinesScreen() {
   return <WithBill>{(loaded) => <LinesEditor key={loaded.bill.id} loaded={loaded} />}</WithBill>;
@@ -120,19 +72,11 @@ interface LineUndo {
 
 function LinesEditor({ loaded }: { loaded: LoadedBill }) {
   const navigate = useNavigate();
-  const { id: billId, billedAt, photoId } = loaded.bill;
+  const { id: billId, photoId } = loaded.bill;
   const scanned = photoId !== null;
 
-  const [state, setState] = useState<EditorState>(() => {
-    const rows = withUnfinished(fromBillLines(loaded.lines), loaded.unfinished ?? []);
-    const total = loaded.bill.printedTotalPaise;
-    return {
-      lines: rows.some((r) => r.kind === 'item') ? rows : [blankItem(), ...rows],
-      restaurant: loaded.bill.restaurant ?? '',
-      date: toDateInput(billedAt),
-      printedTotal: total === null ? '' : paiseToDecimal(total),
-    };
-  });
+  const [editor] = useState(() => new BillEditor(db, billId, loaded));
+  const state = useSyncExternalStore(editor.subscribe, editor.current);
   // Why each scanned line was marked, from what was read, before any edits.
   const [{ notes, foundOnScan }] = useState(() => ({
     notes: new Map(
@@ -157,32 +101,36 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
   const ocr = photo?.ocr ?? null;
 
   // Save a moment after typing stops, and straight away when leaving the screen.
-  const pending = useRef<EditorState | null>(null);
   useEffect(() => {
-    if (!pending.current) return;
-    const timer = setTimeout(() => {
-      const next = pending.current;
-      pending.current = null;
-      if (next) void persist(billId, billedAt, next);
-    }, 400);
+    if (!editor.unsaved) return;
+    const timer = setTimeout(() => void editor.save(), 400);
     return () => {
       clearTimeout(timer);
     };
-  }, [state, billId, billedAt]);
+  }, [state, editor]);
   useEffect(
     () => () => {
-      if (pending.current) void persist(billId, billedAt, pending.current);
+      if (editor.unsaved) void editor.save();
     },
-    [billId, billedAt],
+    [editor],
   );
 
-  function change(update: (s: EditorState) => EditorState) {
-    setState((s) => {
-      const next = update(s);
-      pending.current = next;
-      return next;
-    });
-  }
+  // Coming back to this tab shows what was changed on the bill in another one.
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible' && !editor.unsaved) void editor.save();
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [editor]);
+
+  const change = (update: (edits: BillEdits) => BillEdits) => {
+    editor.change(update);
+  };
 
   const changeLines = (update: (lines: EditorLine[]) => EditorLine[]) => {
     change((s) => ({ ...s, lines: update(s.lines) }));
@@ -228,11 +176,9 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
   async function undoLast() {
     if (!undo) return;
     setUndo(null);
-    const next = { ...state, lines: undo.putBack(state.lines) };
-    setState(next);
+    changeLines(undo.putBack);
     // The lines must be saved again before the people who had them can be put back.
-    pending.current = null;
-    await persist(billId, billedAt, next);
+    await editor.save();
     for (const lineId of new Set(undo.assignments.map((a) => a.lineId))) {
       const theirs = undo.assignments.filter((a) => a.lineId === lineId);
       await restoreLineAssignments(db, billId, lineId, theirs);
@@ -247,8 +193,7 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
       setShowErrors(true);
       return;
     }
-    pending.current = null;
-    await persist(billId, billedAt, state);
+    await editor.save();
     await navigate(`/bills/${billId}/people`);
   }
 
@@ -486,9 +431,7 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
           billId={billId}
           backTo="/"
           beforeDelete={async () => {
-            const last = pending.current;
-            pending.current = null;
-            if (last) await persist(billId, billedAt, last);
+            if (editor.unsaved) await editor.save();
           }}
         />
       )}
@@ -558,7 +501,7 @@ function TotalSummary({
   itemCount,
   totalPaise,
 }: {
-  state: EditorState;
+  state: BillFields;
   itemCount: number;
   totalPaise: number;
 }) {
