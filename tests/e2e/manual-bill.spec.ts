@@ -1,5 +1,6 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import jsQR from 'jsqr';
+import { addCharge, addItem, backToCards, billForTwo, card, give, middleOf } from './helpers.ts';
 
 /** Draws a QR SVG's path into pixels and decodes it, as a phone camera would. */
 function decodeQrSvg(svg: string): string | null {
@@ -20,31 +21,6 @@ function decodeQrSvg(svg: string): string | null {
     }
   }
   return jsQR(pixels, width, width)?.data ?? null;
-}
-
-async function addItem(page: Page, n: number, name: string, price: string, qty = 1) {
-  if (n > 1) await page.getByRole('button', { name: 'Add item' }).click();
-  await page.getByLabel(`Name of item ${String(n)}`).fill(name);
-  await page.getByLabel(`Price of one ${name}, in rupees`).fill(price);
-  for (let i = 1; i < qty; i++) {
-    await page.getByRole('button', { name: `Increase ${name} quantity` }).click();
-  }
-}
-
-async function addCharge(page: Page, kind: string, name: string, amount: string) {
-  await page.getByRole('button', { name: `Add ${kind}` }).click();
-  // The new charge's amount field takes focus.
-  await page.keyboard.type(amount);
-  await page.getByLabel(`${kind} name`).last().fill(name);
-}
-
-async function give(page: Page, person: string, items: string[]) {
-  await page.getByRole('radio', { name: person, exact: true }).click();
-  for (const item of items) {
-    const row = page.getByRole('button', { name: new RegExp(`^${item},`) });
-    await row.click();
-    await expect(row).toHaveAttribute('aria-pressed', 'true');
-  }
 }
 
 test('a typed 6-item bill for 4 people produces correct pay cards', async ({ page }) => {
@@ -297,41 +273,6 @@ test('the QR code can be sent as a picture', async ({ page }) => {
   expect(shared.text).toContain('₹300.00');
 });
 
-/** Dosa ₹300 for Arjun, Coffee ₹200 for Bea, and ₹50 GST: they owe ₹330 and ₹220. */
-async function billForTwo(page: Page): Promise<string> {
-  await page.goto('/settings');
-  await page.getByLabel('Name').fill('Noel');
-  await page.getByLabel('UPI ID').fill('noel@okaxis');
-  await page.getByRole('button', { name: 'Save details' }).click();
-  await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
-  await page.goto('/new/manual');
-  await page.getByLabel('Restaurant').fill('Udupi');
-  await addItem(page, 1, 'Dosa', '300');
-  await addItem(page, 2, 'Coffee', '200');
-  await addCharge(page, 'Tax', 'GST', '50');
-  await page.getByRole('button', { name: 'Add people' }).click();
-  for (const name of ['Arjun', 'Bea']) {
-    await page.getByLabel('Friend’s name').fill(name);
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('list', { name: 'People on this bill' })).toContainText(name);
-  }
-  await page.getByRole('button', { name: 'Assign items' }).click();
-  await give(page, 'Arjun', ['Dosa']);
-  await give(page, 'Bea', ['Coffee']);
-  await page.getByRole('button', { name: 'See amounts' }).click();
-  await expect(card(page, 'Arjun')).toContainText('₹330.00');
-  await expect(card(page, 'Bea')).toContainText('₹220.00');
-  return new URL(page.url()).pathname;
-}
-
-const card = (page: Page, name: string) => page.getByRole('article', { name });
-
-/** Leaves the items screen for the pay cards the way the phone's Back does. */
-async function backToCards(page: Page) {
-  await page.goBack();
-  await expect(page.getByRole('heading', { level: 1, name: 'Udupi' })).toBeVisible();
-}
-
 test('taking back a top-up keeps what was paid before it', async ({ page }) => {
   await billForTwo(page);
   await page.getByRole('button', { name: 'Mark Arjun as paid' }).click();
@@ -489,13 +430,6 @@ test('joining with a price that can’t be read keeps it to be fixed', async ({ 
   await page.getByRole('button', { name: 'Add people' }).click();
   await expect(page.getByRole('alert')).toHaveText('Check the prices marked in red.');
 });
-
-/** The middle of a control, to tap the same spot again after the screen has changed. */
-async function middleOf(control: Locator): Promise<[number, number]> {
-  const box = await control.boundingBox();
-  if (!box) throw new Error('not laid out');
-  return [box.x + box.width / 2, box.y + box.height / 2];
-}
 
 test('double-tapping Remove takes off one person', async ({ page }) => {
   const bill = await billForTwo(page);
