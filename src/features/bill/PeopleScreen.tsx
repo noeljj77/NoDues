@@ -10,6 +10,7 @@ import {
   savedFriends,
   type LoadedBill,
 } from '../../db/bills.ts';
+import { formatInr } from '../../lib/money.ts';
 import { displayName } from '../../lib/names.ts';
 import { Avatar } from '../../ui/Avatar.tsx';
 import { Screen } from '../../ui/Screen.tsx';
@@ -33,7 +34,15 @@ function People({ loaded }: { loaded: LoadedBill }) {
 
   async function remove(personId: string, personName: string) {
     const removed = await removePersonFromBill(db, billId, personId);
-    if (removed) offerUndo(`Removed ${personName}`, () => restorePerson(db, removed));
+    if (!removed) return;
+    const { paidAt, paidPaise } = removed.billPerson;
+    const paid =
+      paidAt === null
+        ? ''
+        : paidPaise == null
+          ? ', who paid'
+          : `, who paid ${formatInr(paidPaise)}`;
+    offerUndo(`Removed ${personName}${paid}`, () => restorePerson(db, removed));
   }
 
   const onBill = new Set(loaded.people.map((p) => p.id));

@@ -448,6 +448,31 @@ describe('people on a bill', () => {
     expect(after.assignments).toHaveLength(before.assignments.length);
   });
 
+  it('have still paid if they are taken off and added again', async () => {
+    const billId = await createDraftBill(db);
+    const bea = await addPersonToBill(db, billId, 'Bea');
+    const tea = item('Tea', 1, 2000);
+    await saveLines(db, billId, [tea]);
+    await setLineAssignees(db, billId, tea.id, [bea]);
+    const paid = async () => (await db.billPeople.get([billId, bea]))?.paidPaise ?? null;
+
+    await setPersonPaid(db, billId, bea, true);
+    await removePersonFromBill(db, billId, bea);
+    await addPersonToBill(db, billId, 'Bea');
+    expect(await paid()).toBe(2000);
+
+    // Marked as not paid since, so there is no payment to bring back.
+    await setPersonPaid(db, billId, bea, false);
+    await removePersonFromBill(db, billId, bea);
+    await addPersonToBill(db, billId, 'Bea');
+    expect(await paid()).toBeNull();
+
+    // A payment on one bill says nothing about another.
+    const other = await createDraftBill(db);
+    await addPersonToBill(db, other, 'Bea');
+    expect((await load(other)).people.map((p) => p.paidAt)).toEqual([null, null]);
+  });
+
   it('get an item’s old assignments back on undo', async () => {
     const billId = await createDraftBill(db);
     const self = await getSelf(db);

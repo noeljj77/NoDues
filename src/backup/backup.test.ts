@@ -5,6 +5,7 @@ import {
   createDraftBill,
   getSelf,
   loadBill,
+  removePersonFromBill,
   saveLines,
   saveUnfinished,
   setBillStatus,
@@ -106,6 +107,16 @@ describe('backup and restore', () => {
     await copy(phone, other);
     await setPersonPaid(other, billId, friendId, false);
     expect(await other.billPeople.get([billId, friendId])).toMatchObject({ paidPaise: 24550 });
+  });
+
+  it('keeps what a friend taken off the bill had paid', async () => {
+    const { billId, friendId } = await makeBill(phone);
+    await removePersonFromBill(phone, billId, friendId);
+    // The same friend, saved on the other phone under another id.
+    const bea = await addPersonToBill(other, await createDraftBill(other), 'Bea');
+    await copy(phone, other);
+    expect(await addPersonToBill(other, billId, 'Bea')).toBe(bea);
+    expect(await other.billPeople.get([billId, bea])).toMatchObject({ paidPaise: 24550 });
   });
 
   it('changes nothing when restored where it came from, or twice', async () => {

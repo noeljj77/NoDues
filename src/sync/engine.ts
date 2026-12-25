@@ -278,6 +278,10 @@ async function applyDeletedBills(raw: NoDuesDB, page: RemoteRow[]): Promise<void
 
 /** What this phone keeps about a row and the account doesn't, so fetching the row can't lose it. */
 async function onlyHere(raw: NoDuesDB, table: SyncedTable, key: RowKey, incoming: AnyRow) {
+  if (table === 'bills') {
+    const removedPayments = (await raw.bills.get(key as string))?.removedPayments;
+    return removedPayments ? { removedPayments } : {};
+  }
   if (table !== 'billPeople') return {};
   const here = await raw.billPeople.get(key as [string, string]);
   // Earlier payments only belong to the top-up that followed them.

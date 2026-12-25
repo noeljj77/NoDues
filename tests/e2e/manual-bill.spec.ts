@@ -371,3 +371,20 @@ test('a friend who paid and then had nothing is shown as owed their money back',
   await page.getByRole('button', { name: 'Mark Bea as not paid' }).click();
   await expect(bea).toContainText('Nothing to pay.');
 });
+
+test('a friend who paid, was taken off and is added again has still paid', async ({ page }) => {
+  const bill = await billForTwo(page);
+  await page.getByRole('button', { name: 'Mark Arjun as paid' }).click();
+  await expect(page.getByRole('button', { name: 'Mark Arjun as not paid' })).toBeVisible();
+  await page.goto(`${bill}/people`);
+  await page.getByRole('button', { name: 'Remove Arjun' }).click();
+  await expect(page.getByText('Removed Arjun, who paid ₹330.00')).toBeVisible();
+  await page.getByLabel('Friend’s name').fill('Arjun');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('list', { name: 'People on this bill' })).toContainText('Arjun');
+  await page.getByRole('button', { name: 'Assign items' }).click();
+  await give(page, 'Arjun', ['Dosa']);
+  await page.getByRole('button', { name: 'See amounts' }).click();
+  await expect(page.getByText('1 of 2')).toBeVisible();
+  await expect(card(page, 'Arjun').getByRole('img', { name: /UPI QR code/ })).toHaveCount(0);
+});

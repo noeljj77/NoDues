@@ -5,6 +5,7 @@ import type {
   BillLineRecord,
   BillPersonRecord,
   BillRecord,
+  PaidDetails,
   Payment,
   PersonRecord,
   PhotoRecord,
@@ -167,6 +168,11 @@ const readPaid = (v: Json) => ({
   }),
 });
 
+const readRemoved = (v: Json): Record<string, PaidDetails> =>
+  Object.fromEntries(
+    Object.entries(v).map(([id, paid]) => [check(id, isId), readPaid(check(paid, isObject))]),
+  );
+
 function readBill(v: Json, everyone: ReadonlySet<string>): BackupBill {
   const b = check(v.bill, isObject);
   const result: BackupBill = {
@@ -182,6 +188,9 @@ function readBill(v: Json, everyone: ReadonlySet<string>): BackupBill {
       ocrEngine: check(b.ocrEngine, orNull(isEngine)),
       createdAt: check(b.createdAt, isDate),
       updatedAt: check(b.updatedAt, isDate),
+      ...(b.removedPayments !== undefined && {
+        removedPayments: readRemoved(check(b.removedPayments, isObject)),
+      }),
     },
     lines: list(v.lines, (l) => ({
       id: check(l.id, isId),

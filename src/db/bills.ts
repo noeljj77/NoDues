@@ -13,6 +13,7 @@ import {
   type BillRecord,
   type BillStatus,
   type NoDuesDB,
+  type PaidDetails,
   type PersonRecord,
   type PhotoRecord,
 } from './schema.ts';
@@ -335,10 +336,30 @@ export async function addPersonToBill(db: NoDuesDB, billId: Id, name: string): P
       });
     }
     const position = Math.max(-1, ...onBill.map((bp) => bp.position)) + 1;
-    await db.billPeople.add({ billId, personId, position, paidAt: null });
+    // Someone who had paid before being taken off has still paid.
+    const paid = (await db.bills.get(billId))?.removedPayments?.[personId];
+    await db.billPeople.add({ billId, personId, position, ...(paid ?? { paidAt: null }) });
     await touch(db, billId);
     return personId;
   });
+}
+
+/** Remembers what someone taken off a bill had paid, or that they hadn't. */
+async function keepPayment(db: NoDuesDB, person: BillPersonRecord): Promise<void> {
+  const { billId, personId, paidAt, paidPaise, earlierPayments } = person;
+  const before = (await db.bills.get(billId))?.removedPayments ?? {};
+  if (paidAt === null && !(personId in before)) return;
+  const kept: Record<Id, PaidDetails> = Object.fromEntries(
+    Object.entries(before).filter(([id]) => id !== personId),
+  );
+  if (paidAt !== null) {
+    kept[personId] = {
+      paidAt,
+      paidPaise: paidPaise ?? null,
+      ...(earlierPayments && { earlierPayments }),
+    };
+  }
+  await db.bills.update(billId, { removedPayments: kept });
 }
 
 /** Someone taken off a bill, kept so they can be put back. */
@@ -368,6 +389,7 @@ export async function removePersonFromBill(
     const assignments = await theirs.toArray();
     await theirs.delete();
     await db.billPeople.delete([billId, personId]);
+    await keepPayment(db, billPerson);
     await touch(db, billId);
     return { billPerson, assignments };
   });

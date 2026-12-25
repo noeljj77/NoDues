@@ -272,6 +272,14 @@ export async function restoreBackup(
           ownerId: currentOwnerId(),
           payerPersonId: personHere(entry.bill.payerPersonId),
           photoId: photo?.id ?? null,
+          ...(entry.bill.removedPayments && {
+            removedPayments: Object.fromEntries(
+              Object.entries(entry.bill.removedPayments).map(([id, paid]) => [
+                became.get(id) ?? id,
+                paid,
+              ]),
+            ),
+          }),
         });
         await db.billLines.bulkAdd(entry.lines.map((l) => ({ ...l, billId })));
         await db.billPeople.bulkAdd(

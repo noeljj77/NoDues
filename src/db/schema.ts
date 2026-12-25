@@ -34,7 +34,15 @@ export interface BillRecord {
   ocrEngine: OcrEngineName | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * What people had paid when they were taken off the bill, by person, so it comes back if they
+   * are added again. Kept on this phone and in backups.
+   */
+  removedPayments?: Record<Id, PaidDetails>;
 }
+
+/** What someone has paid towards a bill. */
+export type PaidDetails = Pick<BillPersonRecord, 'paidAt' | 'paidPaise' | 'earlierPayments'>;
 
 export type BillLineRecord = BillLine;
 export type PersonRecord = Person;

@@ -261,6 +261,18 @@ describe('two phones', () => {
     expect((await a.db.billPeople.get([billId, asha]))?.paidPaise).toBe(first);
   });
 
+  it('keep what a friend taken off the bill had paid on the phone that recorded it', async () => {
+    const a = await phone();
+    const { billId, asha } = await makeBill(a);
+    await signIn(a);
+    await setPersonPaid(a.db, billId, asha, true);
+    await removePersonFromBill(a.db, billId, asha);
+    await sync(a);
+    await sync(a);
+    await addPersonToBill(a.db, billId, 'Asha');
+    expect((await a.db.billPeople.get([billId, asha]))?.paidAt).toMatch(/^2\d{3}-/);
+  });
+
   it('share deleted bills, and bills brought back with Undo', async () => {
     const a = await phone();
     const b = await phone();
