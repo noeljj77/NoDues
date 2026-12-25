@@ -545,3 +545,35 @@ test('double-tapping Delete line stays on the items, with Undo', async ({ page }
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByLabel('Name of item 2')).toHaveValue('Coffee');
 });
+
+test('Done saves a friend’s details, or says what to fix', async ({ page }) => {
+  await billForTwo(page);
+  await page.goto('/friends');
+  const edit = async (friend: string) => {
+    await page.getByRole('button', { name: `Edit ${friend}` }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+  };
+  const sheet = page.getByRole('dialog');
+  const done = sheet.getByRole('button', { name: 'Done' });
+
+  await edit('Arjun');
+  await sheet.getByLabel('Name').fill('Arjun Rao');
+  await sheet.getByLabel('UPI ID').fill('arjun');
+  await done.click();
+  await expect(sheet.getByLabel('UPI ID')).toHaveAttribute('aria-invalid', 'true');
+  await sheet.getByLabel('UPI ID').fill('arjun@okaxis');
+  await done.click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Edit Arjun Rao' })).toContainText('arjun@okaxis');
+
+  // Tapping outside is the same as Done, and Escape cancels.
+  await edit('Bea');
+  await sheet.getByLabel('Name').fill('Bea Paul');
+  await page.mouse.click(180, 40);
+  await expect(page.getByRole('button', { name: 'Edit Bea Paul' })).toBeVisible();
+  await edit('Bea Paul');
+  await sheet.getByLabel('Name').fill('Somebody');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Edit Bea Paul' })).toBeVisible();
+});

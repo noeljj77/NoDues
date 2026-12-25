@@ -1,4 +1,4 @@
-import { useId, useState, type SyntheticEvent } from 'react';
+import { useId, useRef, useState, type RefObject, type SyntheticEvent } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ChevronRight, Trash2, Users } from 'lucide-react';
 import { db } from '../../db/index.ts';
@@ -19,6 +19,7 @@ export function FriendsScreen() {
   const { account } = useSyncState();
   const [editing, setEditing] = useState<PersonRecord | null>(null);
   const { offerUndo, toast } = useUndo({ floating: true });
+  const form = useRef<HTMLFormElement>(null);
 
   if (friends === undefined) return <Screen title="Friends">{null}</Screen>;
 
@@ -74,11 +75,13 @@ export function FriendsScreen() {
         onClose={() => {
           setEditing(null);
         }}
+        onDone={() => form.current?.requestSubmit()}
         title={editing ? `Edit ${editing.name}` : ''}
       >
         {editing && (
           <FriendForm
             key={editing.id}
+            formRef={form}
             friend={editing}
             onSaved={() => {
               setEditing(null);
@@ -98,12 +101,13 @@ export function FriendsScreen() {
 }
 
 interface FriendFormProps {
+  formRef: RefObject<HTMLFormElement | null>;
   friend: PersonRecord;
   onSaved: () => void;
   onRemove: () => void;
 }
 
-function FriendForm({ friend, onSaved, onRemove }: FriendFormProps) {
+function FriendForm({ formRef, friend, onSaved, onRemove }: FriendFormProps) {
   const id = useId();
   const [name, setName] = useState(friend.name);
   const [upiId, setUpiId] = useState(friend.upiId ?? '');
@@ -117,6 +121,10 @@ function FriendForm({ friend, onSaved, onRemove }: FriendFormProps) {
 
   async function save(event: SyntheticEvent) {
     event.preventDefault();
+    if (name === friend.name && upiId === (friend.upiId ?? '')) {
+      onSaved();
+      return;
+    }
     setTried(true);
     if (name.trim() === '' || (upiCheck && !upiCheck.ok)) return;
     try {
@@ -132,7 +140,7 @@ function FriendForm({ friend, onSaved, onRemove }: FriendFormProps) {
     'min-h-11 min-w-0 flex-1 bg-transparent text-right text-body placeholder:text-label-3 focus-visible:outline-none aria-invalid:text-danger';
 
   return (
-    <form onSubmit={(e) => void save(e)} noValidate>
+    <form ref={formRef} onSubmit={(e) => void save(e)} noValidate>
       <ul className="divide-y divide-separator overflow-hidden rounded-card bg-surface">
         <li className="flex min-h-11 items-center gap-3 px-4">
           <label htmlFor={`${id}-name`} className="w-20 shrink-0 text-body">
