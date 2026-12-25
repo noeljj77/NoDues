@@ -188,6 +188,12 @@ export function nextInGroup(lines: readonly EditorLine[], id: string): EditorLin
   return line ? lines.slice(at + 1).find((l) => sameGroup(l, line)) : undefined;
 }
 
+function priceAsTyped({ kind, qty, price, negative }: EditorLine): string {
+  const text = price.trim();
+  if (kind === 'item') return qty > 1 ? `${String(qty)} × ${text}` : text;
+  return negative ? `-${text}` : text;
+}
+
 /** Whether the same people had both lines, in the same shares. */
 export function sameEaters(
   assignments: readonly Assignment[],
@@ -219,16 +225,20 @@ export function joinWithNext(
   const line = lines.find((l) => l.id === id);
   const next = nextInGroup(lines, id);
   if (!line || !next) return [...lines];
-  const a = lineAmount(line) ?? 0;
-  const b = lineAmount(next) ?? 0;
-  const total = a + b;
+  const total = (lineAmount(line) ?? 0) + (lineAmount(next) ?? 0);
+  const priced = [line, next].filter((l) => l.price.trim() !== '');
+  // A price that can't be read stays as typed, so it shows as wrong instead of being left out.
+  const typed =
+    priced.length === 0 || priced.some((l) => lineAmount(l) === null)
+      ? priced.map(priceAsTyped).join(' + ')
+      : null;
   const joined: EditorLine = markChecked({
     ...line,
     id: keepPeople ? line.id : newId(),
     name: `${line.name.trim()} ${next.name.trim()}`.trim(),
     qty: 1,
-    price: paiseToDecimal(line.kind === 'item' ? total : Math.abs(total)),
-    negative: line.kind !== 'item' && total < 0,
+    price: typed ?? paiseToDecimal(line.kind === 'item' ? total : Math.abs(total)),
+    negative: typed === null ? line.kind !== 'item' && total < 0 : line.negative,
     origin: line.origin && {
       ...line.origin,
       bbox: unionBoxes([line.origin.bbox, next.origin?.bbox ?? null]),

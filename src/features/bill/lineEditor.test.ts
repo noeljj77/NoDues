@@ -10,6 +10,7 @@ import {
   linesToSave,
   markChecked,
   needsCheck,
+  lineProblems,
   nextInGroup,
   sameEaters,
   scanNote,
@@ -182,6 +183,22 @@ describe('joining and splitting lines', () => {
     const [joined] = joinWithNext([a, b], a.id, false);
     expect(joined).toMatchObject({ name: 'Dosa Coffee', price: '500.00' });
     expect([a.id, b.id]).not.toContain(joined?.id);
+  });
+
+  it('keeps a price that can’t be read, so the joined line has to be fixed', () => {
+    const paneer = item('Paneer', 1, '100');
+    for (const [other, price] of [
+      [item('Tikka', 1, '250.505'), '100 + 250.505'],
+      [item('Tikka', 2, 'abc'), '100 + 2 × abc'],
+    ] as const) {
+      const [joined] = joinWithNext([paneer, other], paneer.id);
+      expect(joined?.price).toBe(price);
+      expect(lineProblems(joined as EditorLine)).toEqual(['price']);
+    }
+    // A line with no price yet adds nothing, and two of them are still without a price.
+    const blank = item('Paneer', 1, '');
+    expect(joinWithNext([blank, item('Tikka', 1, '250')], blank.id)[0]?.price).toBe('250.00');
+    expect(joinWithNext([blank, item('Tikka', 1, '')], blank.id)[0]?.price).toBe('');
   });
 
   it('leaves the last line of a list alone', () => {

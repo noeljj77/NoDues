@@ -476,3 +476,16 @@ test('joining two friends’ dishes asks who had it, and can be undone', async (
   await expect(page.getByRole('heading', { name: /aren’t assigned yet/ })).toBeVisible();
   await expect(page.getByRole('img', { name: /UPI QR code/ })).toHaveCount(0);
 });
+
+test('joining with a price that can’t be read keeps it to be fixed', async ({ page }) => {
+  await page.goto('/new/manual');
+  await addItem(page, 1, 'Paneer', '100');
+  await addItem(page, 2, 'Tikka', '250.505');
+  await page.getByRole('button', { name: 'Options for Paneer' }).click();
+  await page.getByRole('button', { name: /^Join with the next/ }).click();
+  const price = page.getByLabel('Price of one Paneer Tikka, in rupees');
+  await expect(price).toHaveValue('100 + 250.505');
+  await expect(price).toHaveAttribute('aria-invalid', 'true');
+  await page.getByRole('button', { name: 'Add people' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Check the prices marked in red.');
+});
