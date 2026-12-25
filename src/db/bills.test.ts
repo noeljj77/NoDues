@@ -146,6 +146,18 @@ describe('bills', () => {
     ]);
   });
 
+  it('show the total as typed while a line is being changed, not the old one', async () => {
+    const billId = await createDraftBill(db);
+    const tea = item('Tea', 1, 30000);
+    const gst = charge('tax', 'GST', 3000);
+    await saveLines(db, billId, [tea, gst]);
+    const typing = { id: gst.id, kind: 'tax' as const, name: 'GST', qty: 1, negative: false };
+    await saveUnfinished(db, billId, [{ index: 1, line: { ...typing, price: '' } }]);
+    expect((await listOpenBills(db)).map((s) => s.totalPaise)).toEqual([30000]);
+    await saveUnfinished(db, billId, [{ index: 1, line: { ...typing, name: '', price: '50' } }]);
+    expect((await listOpenBills(db)).map((s) => s.totalPaise)).toEqual([35000]);
+  });
+
   it('keep a scanned bill even when nothing was found on it', async () => {
     const scanned = await createScannedBill(
       db,

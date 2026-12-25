@@ -50,6 +50,24 @@ function Results({ loaded }: { loaded: LoadedBill }) {
     </Link>
   );
 
+  if (!result.ok && result.unfinished) {
+    return (
+      <Screen title={title} back={back} action={edit}>
+        <EmptyState
+          icon={ListChecks}
+          title="This bill has a line to finish"
+          actions={
+            <Link to={`/bills/${billId}/lines`} className={buttonClass('primary')}>
+              Check the items
+            </Link>
+          }
+        >
+          A name or price is missing or can’t be read. Fix it, then everyone’s amount appears here.
+        </EmptyState>
+        {deleteButton}
+      </Screen>
+    );
+  }
   if (!result.ok) {
     const unassigned = result.error.code === 'unassigned_items';
     return (

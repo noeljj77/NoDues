@@ -29,22 +29,29 @@ export type PayCards =
       /** The payer's checked UPI ID, or null until they add a valid one. */
       payerUpiId: string | null;
     }
-  | { ok: false; error: SplitError };
+  /** A line has no name or a price that can't be read, so any amounts would be out of date. */
+  | { ok: false; unfinished: true }
+  | { ok: false; unfinished: false; error: SplitError };
 
 /**
  * Splits a stored bill and builds one card per person, highest amount first
  * (ties keep the order people were added). The payer's card has no request.
  */
 export function buildPayCards(loaded: LoadedBill): PayCards {
+  if (loaded.unfinished?.length) return { ok: false, unfinished: true };
   const payer = loaded.people.find((p) => p.id === loaded.bill.payerPersonId);
   if (!payer)
-    return { ok: false, error: new SplitError('unknown_person', 'The payer is missing.') };
+    return {
+      ok: false,
+      unfinished: false,
+      error: new SplitError('unknown_person', 'The payer is missing.'),
+    };
 
   let result;
   try {
     result = splitBill(toSplitInput(loaded));
   } catch (error) {
-    if (error instanceof SplitError) return { ok: false, error };
+    if (error instanceof SplitError) return { ok: false, unfinished: false, error };
     throw error;
   }
 

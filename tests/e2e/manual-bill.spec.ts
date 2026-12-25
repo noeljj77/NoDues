@@ -388,3 +388,36 @@ test('a friend who paid, was taken off and is added again has still paid', async
   await expect(page.getByText('1 of 2')).toBeVisible();
   await expect(card(page, 'Arjun').getByRole('img', { name: /UPI QR code/ })).toHaveCount(0);
 });
+
+test('an amount that is cleared or mistyped never leaves the old one on the QR codes', async ({
+  page,
+}) => {
+  await billForTwo(page);
+  const unfinished = page.getByRole('heading', { name: 'This bill has a line to finish' });
+  const edits = [
+    ['GST amount, in rupees', ''],
+    ['Price of one Dosa, in rupees', '300.505'],
+  ] as const;
+  for (const [field, typed] of edits) {
+    await page.getByRole('link', { name: 'Edit' }).click();
+    const was = await page.getByLabel(field).inputValue();
+    await page.getByLabel(field).fill(typed);
+    await backToCards(page);
+    await expect(unfinished).toBeVisible();
+    await expect(page.getByRole('img', { name: /UPI QR code/ })).toHaveCount(0);
+    await page.reload();
+    await expect(unfinished).toBeVisible();
+
+    await page.getByRole('link', { name: 'Check the items' }).click();
+    await page.getByLabel(field).fill(was);
+    await backToCards(page);
+    await expect(card(page, 'Arjun')).toContainText('₹330.00');
+  }
+
+  await page.getByRole('link', { name: 'Edit' }).click();
+  await page.getByLabel('GST amount, in rupees').fill('');
+  await expect(page.getByLabel('Bill total')).toHaveText('₹500.00');
+  await page.getByRole('link', { name: 'Bills' }).click();
+  await expect(page.getByRole('link', { name: /Udupi/ })).toContainText('Not finished');
+  await expect(page.getByRole('link', { name: /Udupi/ })).toContainText('₹500.00');
+});

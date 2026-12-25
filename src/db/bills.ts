@@ -1,6 +1,7 @@
 import type { BillLine, EditorLine, Id, Paise } from '../domain/types.ts';
 import { formatDayMonth } from '../lib/dates.ts';
 import { newId } from '../lib/ids.ts';
+import { lineAmount } from '../lib/lineAmount.ts';
 import type { OcrResult } from '../ocr/types.ts';
 import type { ParsedBill } from '../parser/types.ts';
 import { splitBill } from '../split/splitBill.ts';
@@ -661,6 +662,7 @@ export async function savedFriends(db: NoDuesDB): Promise<PersonRecord[]> {
 
 export interface BillSummary {
   bill: BillRecord;
+  /** As the items screen shows it: a line being retyped counts as what's typed so far. */
   totalPaise: Paise;
   peopleCount: number;
   /** Everyone on the bill but the payer, in the order they were added. */
@@ -681,18 +683,22 @@ async function summarise(db: NoDuesDB, bills: BillRecord[]) {
   const names = new Map(people.filter((p) => !p.isSelf).map((p) => [p.id, p.name]));
   return bills.map((bill, i) => {
     const own = lines.filter((l) => l.billId === bill.id);
+    const typing = ((unfinished[i]?.value ?? []) as UnfinishedLine[]).map(({ line }) => line);
+    const typingIds = new Set(typing.map((l) => l.id));
     const onBill = billPeople
       .filter((bp) => bp.billId === bill.id)
       .sort((a, b) => a.position - b.position);
     const summary: BillSummary = {
       bill,
-      totalPaise: own.reduce((sum, l) => sum + l.amountPaise, 0),
+      totalPaise:
+        own.reduce((sum, l) => (typingIds.has(l.id) ? sum : sum + l.amountPaise), 0) +
+        typing.reduce((sum, l) => sum + (lineAmount(l) ?? 0), 0),
       peopleCount: onBill.length,
       friendNames: onBill.flatMap((bp) => {
         const name = names.get(bp.personId);
         return name === undefined ? [] : [name];
       }),
-      unfinishedCount: ((unfinished[i]?.value ?? []) as UnfinishedLine[]).length,
+      unfinishedCount: typing.length,
     };
     return { summary, lineCount: own.length };
   });

@@ -24,7 +24,7 @@ function whoWasThere({ friendNames, peopleCount }: BillSummary): string {
 }
 
 export function BillRow({ summary }: { summary: BillSummary }) {
-  const { bill, totalPaise } = summary;
+  const { bill, totalPaise, unfinishedCount } = summary;
   return (
     <Link
       to={billLink(summary)}
@@ -34,7 +34,7 @@ export function BillRow({ summary }: { summary: BillSummary }) {
         <span className="block truncate text-body font-medium">{billTitle(bill)}</span>
         <span className="block truncate text-footnote text-label-2">
           {formatDayMonth(new Date(bill.billedAt))} · {whoWasThere(summary)}
-          {bill.status === 'draft' && ' · Not finished'}
+          {(bill.status === 'draft' || unfinishedCount > 0) && ' · Not finished'}
         </span>
       </span>
       <span className="money shrink-0 text-body">{formatInr(totalPaise)}</span>

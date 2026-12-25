@@ -92,7 +92,7 @@ function sixItemBill(upiId: string | null = 'noel@okaxis'): LoadedBill {
 
 describe('buildPayCards: a 6-item bill for 4 people', () => {
   const result = buildPayCards(sixItemBill());
-  if (!result.ok) throw result.error;
+  if (!result.ok) throw new Error('the bill does not split');
   const byName = Object.fromEntries(result.cards.map((c) => [c.person.name, c]));
 
   it('gives everyone the right amount, adding up to the bill', () => {
@@ -151,12 +151,20 @@ describe('buildPayCards: problems', () => {
     }
   });
 
+  it('builds no cards while a price is being retyped, so an old amount is never asked for', () => {
+    const bill = sixItemBill();
+    const line = { id: 'salad', kind: 'item' as const, name: 'Salad', qty: 1, negative: false };
+    bill.unfinished = [{ index: 4, line: { ...line, price: '' } }];
+    expect(buildPayCards(bill)).toEqual({ ok: false, unfinished: true });
+  });
+
   it('reports unassigned items instead of amounts', () => {
     const bill = sixItemBill();
     bill.assignments = bill.assignments.filter((a) => a.lineId !== 'salad');
     const result = buildPayCards(bill);
     expect(result.ok).toBe(false);
-    expect(!result.ok && result.error.code).toBe('unassigned_items');
-    expect(!result.ok && result.error.lineIds).toEqual(['salad']);
+    if (result.ok || result.unfinished) throw new Error('expected a split problem');
+    expect(result.error.code).toBe('unassigned_items');
+    expect(result.error.lineIds).toEqual(['salad']);
   });
 });

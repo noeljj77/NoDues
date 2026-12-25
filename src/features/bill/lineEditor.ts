@@ -2,11 +2,13 @@ import type { BillLine, EditorLine, LineKind, Paise } from '../../domain/types.t
 import type { DraftLine, UnfinishedLine } from '../../db/bills.ts';
 import { unionBoxes } from '../../lib/bbox.ts';
 import { newId } from '../../lib/ids.ts';
+import { lineAmount } from '../../lib/lineAmount.ts';
 import { formatInr, paiseToDecimal, parseRupees } from '../../lib/money.ts';
 import { UNSURE } from '../../parser/index.ts';
 
 export type ChargeKind = Exclude<LineKind, 'item'>;
 
+export { lineAmount };
 export type { EditorLine };
 
 export const MAX_QTY = 99;
@@ -37,14 +39,6 @@ export function blankCharge(kind: ChargeKind): EditorLine {
 /** An item row nobody has typed into yet. Ignored when saving and checking. */
 export function isBlank(line: EditorLine): boolean {
   return line.kind === 'item' && line.name.trim() === '' && line.price.trim() === '';
-}
-
-/** The line's signed amount in paise, or null while what's typed isn't a valid price. */
-export function lineAmount(line: EditorLine): Paise | null {
-  const price = parseRupees(line.price);
-  if (price === null) return null;
-  if (line.kind === 'item') return price * line.qty;
-  return line.negative && price !== 0 ? -price : price;
 }
 
 export type LineProblem = 'name' | 'price';
