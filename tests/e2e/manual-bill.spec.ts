@@ -439,3 +439,17 @@ test('a bill where nobody owes anything goes to History', async ({ page }) => {
   await page.getByRole('link', { name: 'Bills' }).click();
   await expect(page.getByRole('heading', { name: 'No bills yet' })).toBeVisible();
 });
+
+test('undoing a deleted item brings back who had it', async ({ page }) => {
+  await billForTwo(page);
+  await page.getByRole('link', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Options for Coffee' }).click();
+  await page.getByRole('button', { name: 'Delete line' }).click();
+  // Long enough for the delete to be saved.
+  await page.waitForTimeout(1000);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByLabel('Name of item 2')).toHaveValue('Coffee');
+  await backToCards(page);
+  await expect(card(page, 'Arjun')).toContainText('₹330.00');
+  await expect(card(page, 'Bea')).toContainText('₹220.00');
+});

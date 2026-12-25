@@ -14,11 +14,13 @@ import {
 import { db } from '../../db/index.ts';
 import {
   editTables,
+  restoreLineAssignments,
   saveBillDetails,
   saveLines,
   saveUnfinished,
   type LoadedBill,
 } from '../../db/bills.ts';
+import type { AssignmentRecord } from '../../db/schema.ts';
 import { formatInr, paiseToDecimal, parseRupees } from '../../lib/money.ts';
 import { usePhotoUrl } from '../../lib/usePhotoUrl.ts';
 import { checkTotal } from '../../parser/total.ts';
@@ -106,10 +108,13 @@ export function LinesScreen() {
   return <WithBill>{(loaded) => <LinesEditor key={loaded.bill.id} loaded={loaded} />}</WithBill>;
 }
 
-/** A deleted line kept for a few seconds so it can be put back. */
-interface Deleted {
-  line: EditorLine;
-  index: number;
+/** The last change to the list of lines, kept for a few seconds so it can be undone. */
+interface LineUndo {
+  message: string;
+  /** Puts the lines back into the list as it is now. */
+  putBack: (lines: EditorLine[]) => EditorLine[];
+  /** Who had them. */
+  assignments: AssignmentRecord[];
 }
 
 function LinesEditor({ loaded }: { loaded: LoadedBill }) {
@@ -142,7 +147,7 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
   const [focusId, setFocusId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [optionsFor, setOptionsFor] = useState<string | null>(null);
-  const [deleted, setDeleted] = useState<Deleted | null>(null);
+  const [undo, setUndo] = useState<LineUndo | null>(null);
   const [viewing, setViewing] = useState(false);
   const check = checkLines(state.lines);
 
@@ -194,17 +199,29 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
     const line = state.lines[index];
     if (!line) return;
     changeLines((lines) => lines.filter((l) => l.id !== id));
-    setDeleted({ line, index });
+    const name = line.name.trim();
+    setUndo({
+      message: `Deleted ${name ? `“${name}”` : 'the line'}`,
+      putBack: (lines) => [...lines.slice(0, index), line, ...lines.slice(index)],
+      assignments: loaded.assignments.filter((a) => a.lineId === id),
+    });
     if (selected === id) setSelected(null);
   };
-  const undoDelete = () => {
-    if (!deleted) return;
-    const { line, index } = deleted;
-    changeLines((lines) => [...lines.slice(0, index), line, ...lines.slice(index)]);
-    setDeleted(null);
-  };
+  async function undoLast() {
+    if (!undo) return;
+    setUndo(null);
+    const next = { ...state, lines: undo.putBack(state.lines) };
+    setState(next);
+    // The lines must be saved again before the people who had them can be put back.
+    pending.current = null;
+    await persist(billId, billedAt, next);
+    for (const lineId of new Set(undo.assignments.map((a) => a.lineId))) {
+      const theirs = undo.assignments.filter((a) => a.lineId === lineId);
+      await restoreLineAssignments(db, billId, lineId, theirs);
+    }
+  }
   const dismissToast = useCallback(() => {
-    setDeleted(null);
+    setUndo(null);
   }, []);
 
   async function next() {
@@ -256,11 +273,11 @@ function LinesEditor({ loaded }: { loaded: LoadedBill }) {
       back={{ to: '/', label: 'Bills' }}
       footer={
         <>
-          {deleted && (
+          {undo && (
             <Toast
-              message={`Deleted ${deleted.line.name.trim() ? `“${deleted.line.name.trim()}”` : 'the line'}`}
+              message={undo.message}
               actionLabel="Undo"
-              onAction={undoDelete}
+              onAction={() => void undoLast()}
               onDismiss={dismissToast}
             />
           )}
